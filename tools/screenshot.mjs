@@ -1,14 +1,18 @@
 // Entwicklungshilfe: Screenshots der App per Chrome/Edge headless (DevTools-Protokoll).
-// Aufruf: node tools/screenshot.mjs <url> <pin> [outDir]   (meldet sich an der PIN-Tür von stilno.de an)
-import { spawn } from "node:child_process";
+// Aufruf: node tools/screenshot.mjs [url] [outDir]
+// Meldet sich mit einer Testsitzung der PIN-Tür von stilno.de an (tor.php test-sitzung über SSH).
+// Die PIN des Nutzers wird dabei nie gebraucht oder verändert.
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SSH, HOST } from "./server.mjs";
 
-const [url, pin, outDir = "screenshots"] = process.argv.slice(2);
-if (!url || !pin) {
-  console.error("Aufruf: node tools/screenshot.mjs <url> <pin> [outDir]");
-  process.exit(2);
+const [url = "https://www.stilno.de/englisch-lesen/", outDir = "screenshots"] = process.argv.slice(2);
+const sitzung = spawnSync(SSH, [HOST, "sudo php8.5 /home/stilno/tor/tor.php test-sitzung"], { encoding: "utf8" });
+if (sitzung.status !== 0) {
+  console.error(`Keine Testsitzung: ${sitzung.stderr.trim()}`);
+  process.exit(1);
 }
 
 const env = process.env;
@@ -101,6 +105,10 @@ async function shot(name) {
 mkdirSync(outDir, { recursive: true });
 await send("Page.enable");
 await send("Runtime.enable");
+await send("Network.enable");
+await send("Network.setCookie", {
+  name: "__Host-stilno", value: sitzung.stdout.trim(), url: new URL("/", url).href, path: "/", secure: true, httpOnly: true, sameSite: "Lax",
+});
 const jsFehler = [];
 listeners.add((msg) => {
   if (msg.method === "Runtime.exceptionThrown") {
@@ -125,14 +133,7 @@ try {
       await waitEvent("Page.loadEventFired");
       await waitFor(`document.querySelector("input[name=pin], .card, .msg")`);
       if (await evaluate(`!!document.querySelector("input[name=pin]")`)) {
-        // PIN-Tür von stilno.de: Formular abschicken, danach lädt die Seite neu.
-        await shot(`${scheme}-${d.name}-1-pin`);
-        const geladen = waitEvent("Page.loadEventFired");
-        await evaluate(`(() => { const i = document.querySelector("input[name=pin]"); i.value = ${JSON.stringify(pin)}; i.form.submit(); })()`);
-        await geladen;
-        await waitFor(`document.querySelector(".card, .msg, input[name=pin]")`);
-        const fehler = await evaluate(`(document.querySelector(".meldung") || {}).textContent || ""`);
-        if (fehler) throw new Error(`Anmeldung fehlgeschlagen: ${fehler}`);
+        throw new Error("Die PIN-Tür lässt die Testsitzung nicht durch.");
       }
       await shot(`${scheme}-${d.name}-2-bibliothek`);
       const id = await evaluate(`(() => { const c = document.querySelector("a.card[href^='#/t/']"); return c ? c.getAttribute("href").slice(4) : ""; })()`);

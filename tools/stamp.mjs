@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "./lib.mjs";
 
 // Dateien, deren Inhalt in die Kennung eingeht und in denen Verweise gestempelt werden.
-export const DATEIEN = ["index.html", "lesen.html", "app.js", "add.js", "server.js", "tokenizer.js", "styles.css", "leser.js", "lesen.js", "lesen-logik.js"];
+export const DATEIEN = ["index.html", "app.js", "add.js", "server.js", "tokenizer.js", "styles.css", "leser.js"];
 
 /** Entfernt vorhandene Kennungen, damit die Berechnung nicht von sich selbst abhängt. */
 export const ohneStempel = (text) => text.replace(/\?v=[0-9a-f]{8}/g, "");

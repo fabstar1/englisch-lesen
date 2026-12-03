@@ -1,5 +1,5 @@
-// Gemeinsamer Lesecode: Darstellung der Absätze und Wort-Popup (Bibliothek und öffentliche Leseseite).
-import { absatzTeile } from "./lesen-logik.js?v=5f172039";
+// Lesecode: Darstellung der Absätze und Wort-Popup.
+import { segment, annotate } from "./tokenizer.js?v=4eab626f";
 
 export const has = (obj, key) => obj !== null && typeof obj === "object" && Object.hasOwn(obj, key);
 export const isNarrow = () => matchMedia("(max-width: 699px)").matches;
@@ -17,13 +17,12 @@ export function el(tag, attrs = {}, children = []) {
   return node;
 }
 
-/** Absatz darstellen; Wörter aus hervorheben bekommen zusätzlich die Klasse "v". */
-export function renderParagraph(p, hasKey, hervorheben = new Set()) {
+/** Absatz darstellen: jedes Wort und jede Wendung wird antippbar. */
+export function renderParagraph(p, hasKey) {
   const frag = document.createDocumentFragment();
-  for (const seg of absatzTeile(p.text, hasKey, hervorheben)) {
+  for (const seg of annotate(segment(p.text), hasKey)) {
     if (seg.type === "word" || seg.type === "phrase") {
-      const klasse = (seg.type === "phrase" ? "w phrase" : "w") + (seg.markiert ? " v" : "");
-      frag.append(el("span", { class: klasse, "data-key": seg.key, text: seg.text }));
+      frag.append(el("span", { class: seg.type === "phrase" ? "w phrase" : "w", "data-key": seg.key, text: seg.text }));
     } else {
       frag.append(seg.text);
     }

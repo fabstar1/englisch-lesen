@@ -52,21 +52,15 @@ Auf jeder Karte in der Bibliothek steht unten **Löschen**. Der erste Tipp fragt
 
 `npm run pull` ohne Id holt alle Texte, `node tools/pull.mjs --list` zeigt nur die Ids.
 
-## Lesen über einen Link
-
-Die Lernspiele (spiele.stilno.de) liefern einzelne Texte über eine signierte Adresse. `lesen.html?text=<Adresse>` zeigt sie mit Wort-Popup und, wenn der Browser eine englische Stimme hat, einem Vorlese-Knopf je Absatz. Vokabeln des Themas sind gelb hinterlegt. Auch diese Seite liegt hinter der PIN-Tür: Das Gerät der Kinder muss einmal angemeldet sein (mit „Angemeldet bleiben“).
-
-Erlaubt sind nur Adressen, die ohne den Teil ab `?` genau einem Eintrag aus `docs/config.json` → `lesequellen` entsprechen (https, auf localhost auch http); alles andere zeigt „Dieser Link ist ungültig“. Die prüfbare Logik steht in `docs/lesen-logik.js`, `docs/leser.js` (Absätze und Popup) teilen sich Bibliothek und Leseseite.
-
 ## Website ändern
 
     npm test              Node-Tests
     npm run test:php      Tests für api.php (PHP 8.5 in Docker)
     npm run deploy        stempelt und lädt docs/ hoch (der Ordner wird als Ganzes ausgetauscht)
 
-Danach im Browser prüfen. `node tools/screenshot.mjs https://www.stilno.de/englisch-lesen/ <pin> screenshots` macht Bilder auf Handy, Tablet und Desktop, hell und dunkel, und meldet JavaScript-Fehler. Die PIN dafür nur als Wegwerf-PIN setzen und danach wieder löschen (siehe Repo `stilno`).
+Danach im Browser prüfen. `node tools/screenshot.mjs` macht Bilder auf Handy, Tablet und Desktop, hell und dunkel, und meldet JavaScript-Fehler. Es meldet sich mit einer Testsitzung der PIN-Tür an (`tor.php test-sitzung`, 10 Minuten gültig); die PIN wird dafür nie gebraucht oder verändert.
 
-`npm run serve` zeigt `docs/` lokal, aber ohne `api.php`: Die Bibliothek meldet dort, dass sie nicht erreichbar ist. Für die Leseseite reicht es.
+`npm run serve` zeigt `docs/` lokal, aber ohne `api.php`: Die Bibliothek meldet dort nur, dass sie nicht erreichbar ist. Geprüft wird deshalb auf dem Server.
 
 ## Warum die Seite nach einer Änderung sofort neu lädt
 
@@ -74,7 +68,7 @@ nginx liefert `.js` und `.css` mit „expires max“ aus, der Browser würde sie
 
 ## Sicherung
 
-Die Texte liegen nur auf dem Server. Wer sie zusätzlich am Rechner haben will: `npm run pull`.
+Die Texte liegen nur auf dem Server und werden bewusst nicht gesichert (Entscheidung vom 2026-12-03: Ein verlorener Text lässt sich mit `/add-text` neu anlegen). Wer einzelne Texte am Rechner haben will: `npm run pull`.
 
 ## Manuelle Prüfliste
 
