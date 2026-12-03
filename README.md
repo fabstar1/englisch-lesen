@@ -46,7 +46,7 @@ Bestellen Eltern in den Lernspielen (spiele.stilno.de) einen englischen Lesetext
 Technisch: `api.php?a=import…` über den internen Port 8080 des Servers (ohne PIN-Tür), nur mit dem Schlüssel aus `import-token` im Datenordner. Der Import ändert und löscht nur Texte mit `child`, nie die eigenen der Bibliothek. Eingerichtet wird der Schlüssel einmal auf dem Server, ohne dass er irgendwo erscheint:
 
     sudo -u stilno php8.5 /home/stilno/htdocs/www.stilno.de/englisch-lesen/api.php import-token \
-      | sudo -u stilno-spiele php8.5 /home/stilno-spiele/htdocs/lern-ki/englisch-lesen.php schluessel-setzen
+      | sudo -u stilno-spiele env LERN_API=/home/stilno-spiele/htdocs/spiele.stilno.de/api LERNSTAND_DATEN=/home/stilno-spiele/htdocs/lernstand-daten php8.5 /home/stilno-spiele/htdocs/lern-ki/englisch-lesen.php schluessel-setzen
 
 ## Texte löschen
 
