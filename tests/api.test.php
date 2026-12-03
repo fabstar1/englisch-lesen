@@ -78,6 +78,61 @@ pruefe('Ungültiger Dateiname beim Löschen abgelehnt', wirft(fn() => queue_loes
 queue_loeschen($url);
 pruefe('Eintrag gelöscht', array_column(queue_liste(), 'file') === [$txt]);
 
+// Lesetexte der Lernspiele
+pruefe('Ohne Schlüssel ist der Import zu', !import_erlaubt('') && !import_erlaubt(str_repeat('a', 64)));
+$token = import_token();
+pruefe('Schlüssel angelegt und stabil', strlen($token) === 64 && import_token() === $token
+    && (PHP_OS_FAMILY === 'Windows' || (fileperms("$tmp/import-token") & 0777) === 0600));
+pruefe('Richtiger Schlüssel erlaubt, falscher nicht', import_erlaubt($token) && !import_erlaubt($token . 'x') && !import_erlaubt(null));
+function kinderText(string $id): array
+{
+    return ['id' => $id, 'child' => 'Lena', 'wordCount' => 42, 'addedAt' => '2026-12-02', 'text' => [
+        'id' => '003_my-day', 'title' => 'My day', 'level' => 'A1', 'summary' => 'Ein Tag.', 'extra' => 'weg',
+        'paragraphs' => [['type' => 'p', 'text' => 'I have a school bag.', 'x' => 1]],
+        'glosses' => ['school bag' => ['de' => 'die Schultasche', 'base' => '', 'pos' => 'Substantiv', 'note' => '']],
+        'hervorheben' => ['school bag', 'fehlt'],
+    ]];
+}
+$kid = '2026-12-02-k1-003-my-day';
+pruefe('Import speichert', import_speichern(kinderText($kid)) === $kid);
+$gespeichert = json_lesen("$tmp/texts/$kid.json");
+pruefe('Text: Id der Bibliothek, Kind, nur bekannte Felder', $gespeichert['id'] === $kid && $gespeichert['child'] === 'Lena'
+    && !isset($gespeichert['extra']) && $gespeichert['paragraphs'] === [['type' => 'p', 'text' => 'I have a school bag.']]);
+pruefe('hervorheben nur mit Übersetzung', $gespeichert['hervorheben'] === ['school bag']);
+$e = index_eintrag($kid);
+pruefe('Index-Eintrag mit Kind und Wortzahl', $e['child'] === 'Lena' && $e['wordCount'] === 42 && $e['level'] === 'A1');
+pruefe('import_liste nennt nur Texte der Lernspiele', import_liste() === [$kid]);
+pruefe('Import ersetzt keinen Text der Bibliothek', wirft(fn() => import_speichern(kinderText('2026-12-01-alpha'))));
+pruefe('import_loeschen löscht keinen Text der Bibliothek', wirft(fn() => import_loeschen('2026-12-01-alpha')) && index_eintrag('2026-12-01-alpha') !== null);
+pruefe('Bibliothek löscht keinen Text der Lernspiele', wirft(fn() => text_loeschen_web($kid)) && index_eintrag($kid) !== null);
+$schlecht = [
+    'spitze Klammern' => ['text', 'paragraphs', 0, 'text', '<b>x</b>'],
+    'Zeilenumbruch' => ['text', 'title', "a\nb"],
+    'Niveau' => ['text', 'level', 'X1'],
+    'Absatztyp' => ['text', 'paragraphs', 0, 'type', 'script'],
+    'glosses als Liste' => ['text', 'glosses', [['de' => 'x']]],
+    'Übersetzung ohne de' => ['text', 'glosses', 'school bag', 'de', ''],
+    'Wortzahl als Text' => ['wordCount', '42'],
+    'Datum' => ['addedAt', 'gestern'],
+    'Kind leer' => ['child', ' '],
+    'Id' => ['id', '../x'],
+];
+foreach ($schlecht as $was => $pfad) {
+    $r = kinderText('2026-12-02-k1-004-x');
+    $wert = array_pop($pfad);
+    $ziel = &$r;
+    foreach ($pfad as $schritt) {
+        $ziel = &$ziel[$schritt];
+    }
+    $ziel = $wert;
+    unset($ziel);
+    pruefe("Import abgelehnt: $was", wirft(fn() => import_speichern($r)));
+}
+pruefe('Abgelehnte Importe hinterlassen nichts', import_liste() === [$kid]);
+import_loeschen($kid);
+pruefe('import_loeschen entfernt Text der Lernspiele', index_eintrag($kid) === null && !is_file("$tmp/texts/$kid.json"));
+pruefe('import_loeschen eines fehlenden Textes ist kein Fehler', !wirft(fn() => import_loeschen($kid)));
+
 exec('rm -rf ' . escapeshellarg($tmp));
 echo $fehler ? "$fehler Fehler\n" : "Alle Tests bestanden\n";
 exit($fehler ? 1 : 0);

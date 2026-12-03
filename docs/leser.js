@@ -1,5 +1,5 @@
 // Lesecode: Darstellung der Absätze und Wort-Popup.
-import { segment, annotate } from "./tokenizer.js?v=4eab626f";
+import { segment, annotate } from "./tokenizer.js?v=e4958130";
 
 export const has = (obj, key) => obj !== null && typeof obj === "object" && Object.hasOwn(obj, key);
 export const isNarrow = () => matchMedia("(max-width: 699px)").matches;
@@ -17,12 +17,13 @@ export function el(tag, attrs = {}, children = []) {
   return node;
 }
 
-/** Absatz darstellen: jedes Wort und jede Wendung wird antippbar. */
-export function renderParagraph(p, hasKey) {
+/** Absatz darstellen: jedes Wort und jede Wendung wird antippbar; Schlüssel aus hervorheben bekommen die Klasse "v". */
+export function renderParagraph(p, hasKey, hervorheben = new Set()) {
   const frag = document.createDocumentFragment();
   for (const seg of annotate(segment(p.text), hasKey)) {
     if (seg.type === "word" || seg.type === "phrase") {
-      frag.append(el("span", { class: seg.type === "phrase" ? "w phrase" : "w", "data-key": seg.key, text: seg.text }));
+      const klasse = (seg.type === "phrase" ? "w phrase" : "w") + (hervorheben.has(seg.key) ? " v" : "");
+      frag.append(el("span", { class: klasse, "data-key": seg.key, text: seg.text }));
     } else {
       frag.append(seg.text);
     }

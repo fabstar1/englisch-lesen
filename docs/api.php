@@ -13,6 +13,13 @@
 //
 // Von Claude Code über SSH (tools/server.mjs), als Site-User stilno:
 //   php8.5 api.php queue-list | queue-clear <datei>… | text-put < {text, entry} | text-list | text-get <id> | text-delete <id>
+//   php8.5 api.php import-token    gibt den Schlüssel für die Lernspiele aus (legt ihn beim ersten Mal an)
+//
+// Lesetexte der Lernspiele (spiele.stilno.de) kommen über den internen Port 8080 des Servers, also ohne
+// PIN-Tür; dafür braucht jede Anfrage den Kopf X-Import-Token (Datei import-token im Datenordner):
+//   GET ?a=import-list | POST ?a=import {id, child, wordCount, addedAt (JJJJ-MM-TT), text} | POST ?a=import-delete {id}
+// Solche Texte tragen "child" (Name des Kindes). Nur sie lassen sich so ändern oder löschen, und nur so:
+// In der Bibliothek gibt es für sie kein Löschen, ausgeblendet werden sie im Elternbereich der Lernspiele.
 //
 // EL_DATEN überschreibt den Datenordner (für Tests).
 
@@ -23,6 +30,8 @@ const ID_RE = '/^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,44}$/';
 const DATEI_RE = '/^\d{8}T\d{6}-[0-9a-f]{4}\.json$/';
 const NIVEAUS = ['A2', 'B1', 'B2', 'C1'];
 const MAX_ANFRAGE = 2_000_000;
+const IMPORT_NIVEAUS = ['A1', 'A2', 'B1', 'B2', 'C1'];
+const IMPORT_ABSATZTYPEN = ['p', 'h2', 'quote'];
 
 final class ApiFehler extends RuntimeException {}
 
@@ -105,6 +114,27 @@ function text_speichern(array $text, array $eintrag): void
     });
 }
 
+/** Index-Eintrag eines Textes oder null. */
+function index_eintrag(string $id): ?array
+{
+    foreach (index_lesen()['texts'] as $t) {
+        if (($t['id'] ?? '') === $id) {
+            return $t;
+        }
+    }
+    return null;
+}
+
+/** Löschen aus der Bibliothek: Texte der Lernspiele nicht, die verwaltet der Elternbereich dort. */
+function text_loeschen_web(mixed $id): void
+{
+    $eintrag = index_eintrag(id_pruefen($id));
+    if ($eintrag !== null && ($eintrag['child'] ?? '') !== '') {
+        throw new ApiFehler('Diesen Text verwalten die Lernspiele: dort im Elternbereich ausblenden.');
+    }
+    text_loeschen($id);
+}
+
 function text_loeschen(mixed $id): void
 {
     $id = id_pruefen($id);
@@ -185,6 +215,149 @@ function queue_loeschen(mixed $datei): void
     @unlink(daten() . '/queue/' . $datei);
 }
 
+// ---------------------------------------------------------------- Lesetexte der Lernspiele
+
+function import_token_datei(): string
+{
+    return daten() . '/import-token';
+}
+
+/** Den Schlüssel lesen, beim ersten Mal anlegen. */
+function import_token(): string
+{
+    $token = trim((string) @file_get_contents(import_token_datei()));
+    if (strlen($token) < 32) {
+        if (!is_dir(daten())) {
+            mkdir(daten(), 0700, true);
+        }
+        $token = bin2hex(random_bytes(32));
+        file_put_contents(import_token_datei(), $token . "\n");
+        chmod(import_token_datei(), 0600);
+    }
+    return $token;
+}
+
+/** Ohne angelegten Schlüssel ist der Import zu. */
+function import_erlaubt(mixed $kopf): bool
+{
+    $token = trim((string) @file_get_contents(import_token_datei()));
+    return strlen($token) >= 32 && is_string($kopf) && hash_equals($token, $kopf);
+}
+
+/** Einzeiliger Text ohne spitze Klammern und Steuerzeichen, höchstens $max Zeichen. */
+function import_zeile(mixed $s, int $max, string $feld, bool $leerErlaubt = false): string
+{
+    if (!is_string($s) || mb_strlen($s) > $max || (!$leerErlaubt && trim($s) === '')
+        || preg_match('/[<>\x00-\x1F\x7F]/', $s)) {
+        throw new ApiFehler("Feld $feld ungültig.");
+    }
+    return $s;
+}
+
+/** Baut aus einer Anfrage der Lernspiele Text und Index-Eintrag; prüft dabei jedes Feld. */
+function import_bauen(mixed $roh): array
+{
+    if (!is_array($roh) || !is_array($roh['text'] ?? null)) {
+        throw new ApiFehler('Erwartet {id, child, wordCount, addedAt, text}.');
+    }
+    $q = $roh['text'];
+    $id = id_pruefen($roh['id'] ?? null);
+    $child = import_zeile($roh['child'] ?? null, 40, 'child');
+    $woerter = $roh['wordCount'] ?? null;
+    if (!is_int($woerter) || $woerter < 0 || $woerter > 100_000) {
+        throw new ApiFehler('Feld wordCount ungültig.');
+    }
+    $addedAt = $roh['addedAt'] ?? null;
+    if (!is_string($addedAt) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $addedAt)) {
+        throw new ApiFehler('Feld addedAt ungültig.');
+    }
+    if (!in_array($q['level'] ?? null, IMPORT_NIVEAUS, true)) {
+        throw new ApiFehler('Feld level ungültig.');
+    }
+    $absaetze = $q['paragraphs'] ?? null;
+    if (!is_array($absaetze) || !array_is_list($absaetze) || $absaetze === [] || count($absaetze) > 200) {
+        throw new ApiFehler('Feld paragraphs ungültig.');
+    }
+    $absaetze = array_map(function ($p) {
+        if (!is_array($p) || !in_array($p['type'] ?? null, IMPORT_ABSATZTYPEN, true)) {
+            throw new ApiFehler('Absatz ungültig.');
+        }
+        return ['type' => $p['type'], 'text' => import_zeile($p['text'] ?? null, 5000, 'paragraphs')];
+    }, $absaetze);
+    $glosses = $q['glosses'] ?? null;
+    if (!is_array($glosses) || ($glosses !== [] && array_is_list($glosses))) {
+        throw new ApiFehler('Feld glosses ungültig.');
+    }
+    $sauber = [];
+    foreach ($glosses as $schluessel => $g) {
+        if (!is_array($g)) {
+            throw new ApiFehler('Übersetzung ungültig.');
+        }
+        $sauber[import_zeile((string) $schluessel, 100, 'glosses')] = [
+            'de' => import_zeile($g['de'] ?? null, 300, 'de'),
+            'base' => import_zeile($g['base'] ?? '', 100, 'base', true),
+            'pos' => import_zeile($g['pos'] ?? '', 40, 'pos', true),
+            'note' => import_zeile($g['note'] ?? '', 300, 'note', true),
+        ];
+    }
+    $hervorheben = $q['hervorheben'] ?? [];
+    if (!is_array($hervorheben) || !array_is_list($hervorheben)) {
+        throw new ApiFehler('Feld hervorheben ungültig.');
+    }
+    $hervorheben = array_values(array_filter($hervorheben, fn($w) => is_string($w) && isset($sauber[$w])));
+    $titel = import_zeile($q['title'] ?? null, 300, 'title');
+    $summary = import_zeile($q['summary'] ?? '', 500, 'summary', true);
+    $text = [
+        'id' => $id, 'title' => $titel, 'author' => '', 'source' => '', 'addedAt' => $addedAt,
+        'level' => $q['level'], 'summary' => $summary, 'child' => $child,
+        'paragraphs' => $absaetze, 'glosses' => (object) $sauber, 'hervorheben' => $hervorheben,
+    ];
+    $eintrag = [
+        'id' => $id, 'title' => $titel, 'author' => '', 'source' => '', 'addedAt' => $addedAt,
+        'level' => $q['level'], 'summary' => $summary, 'wordCount' => $woerter, 'translatedFrom' => '', 'child' => $child,
+    ];
+    return [$text, $eintrag];
+}
+
+/** Legt einen Text der Lernspiele an oder ersetzt ihn. Einen eigenen Text der Bibliothek ersetzt er nie. */
+function import_speichern(mixed $roh): string
+{
+    [$text, $eintrag] = import_bauen($roh);
+    $vorhanden = index_eintrag($text['id']);
+    if ($vorhanden !== null && ($vorhanden['child'] ?? '') === '') {
+        throw new ApiFehler('Die Id gehört einem Text der Bibliothek.');
+    }
+    text_speichern($text, $eintrag);
+    return $text['id'];
+}
+
+/** Löscht einen Text der Lernspiele; einen fehlenden still, einen eigenen Text der Bibliothek nie. */
+function import_loeschen(mixed $id): void
+{
+    $eintrag = index_eintrag(id_pruefen($id));
+    if ($eintrag === null) {
+        @unlink(text_datei($id));
+        return;
+    }
+    if (($eintrag['child'] ?? '') === '') {
+        throw new ApiFehler('Die Id gehört einem Text der Bibliothek.');
+    }
+    text_loeschen($id);
+}
+
+/** Ids aller Texte der Lernspiele. */
+function import_liste(): array
+{
+    $ids = [];
+    foreach (index_lesen()['texts'] as $t) {
+        if (($t['child'] ?? '') !== '') {
+            $ids[] = $t['id'];
+        }
+    }
+    sort($ids);
+    return $ids;
+}
+
 // ---------------------------------------------------------------- Web
 
 function antwort(mixed $wert, int $status = 200): never
@@ -201,7 +374,13 @@ function web(): never
     header('X-Content-Type-Options: nosniff');
     $aktion = $_GET['a'] ?? '';
     try {
+        if (str_starts_with((string) $aktion, 'import') && !import_erlaubt($_SERVER['HTTP_X_IMPORT_TOKEN'] ?? null)) {
+            antwort(['fehler' => 'Kein Zugang.'], 403);
+        }
         if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+            if ($aktion === 'import-list') {
+                antwort(import_liste());
+            }
             if ($aktion === 'index') {
                 antwort(index_lesen());
             }
@@ -230,7 +409,14 @@ function web(): never
                 antwort(['ok' => true]);
             }
             if ($aktion === 'text-delete') {
-                text_loeschen($daten['id'] ?? null);
+                text_loeschen_web($daten['id'] ?? null);
+                antwort(['ok' => true]);
+            }
+            if ($aktion === 'import') {
+                antwort(['id' => import_speichern($daten)]);
+            }
+            if ($aktion === 'import-delete') {
+                import_loeschen($daten['id'] ?? null);
                 antwort(['ok' => true]);
             }
         }
@@ -279,8 +465,11 @@ function cli(array $args): int
                 text_loeschen($args[0] ?? null);
                 echo "gelöscht: {$args[0]}\n";
                 return 0;
+            case 'import-token':
+                echo import_token(), "\n";
+                return 0;
             default:
-                fwrite(STDERR, "Aufruf: api.php queue-list | queue-clear <datei>…|--all | text-put | text-list | text-get <id> | text-delete <id>\n");
+                fwrite(STDERR, "Aufruf: api.php queue-list | queue-clear <datei>…|--all | text-put | text-list | text-get <id> | text-delete <id> | import-token\n");
                 return 2;
         }
     } catch (ApiFehler $e) {

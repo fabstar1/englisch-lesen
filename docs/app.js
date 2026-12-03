@@ -1,8 +1,8 @@
 // Reader: Bibliothek, Leseansicht, Popup. Angemeldet wird an der PIN-Tür von stilno.de.
-import { segment } from "./tokenizer.js?v=4eab626f";
-import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=4eab626f";
-import { openAddSheet } from "./add.js?v=4eab626f";
-import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=4eab626f";
+import { segment } from "./tokenizer.js?v=e4958130";
+import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=e4958130";
+import { openAddSheet } from "./add.js?v=e4958130";
+import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=e4958130";
 
 const bar = document.getElementById("bar");
 const main = document.getElementById("main");
@@ -354,13 +354,15 @@ function renderLibrary() {
     el("div", { class: "meta" }, [
       t.author ? el("span", { text: t.author }) : null,
       t.source ? el("span", { text: domainOf(t.source) }) : null,
+      t.child ? el("span", { class: "badge kind", text: `für ${t.child}` }) : null,
       el("span", { class: "badge", text: t.level }),
       t.translatedFrom ? el("span", { class: "badge uebersetzt", text: `aus dem ${t.translatedFrom}` }) : null,
       el("span", { text: formatWords(t.wordCount) }),
       el("span", { text: formatDate(t.addedAt) }),
     ]),
     t.summary ? el("p", { text: t.summary }) : null,
-    loeschKnopf("Text", () => loescheText(t.id)),
+    // Texte der Lernspiele blendet der Elternbereich dort aus; hier gibt es für sie kein Löschen.
+    t.child ? null : loeschKnopf("Text", () => loescheText(t.id)),
   ]));
   const leer = cards.length === 0 && queueCards().length === 0;
   main.replaceChildren(
@@ -404,16 +406,18 @@ async function renderText(id) {
   state.current = { id, title: text.title, glosses: text.glosses || {} };
   renderBar();
   const hasKey = (k) => has(state.current.glosses, k);
+  const hervorheben = new Set(Array.isArray(text.hervorheben) ? text.hervorheben : []);
   const article = el("article", { class: "article" }, [
     el("h1", { text: text.title }),
     el("div", { class: "meta byline" }, [
       text.author ? el("span", { text: text.author }) : null,
       text.source ? sourceLink(text.source) : null,
+      text.child ? el("span", { class: "badge kind", text: `für ${text.child}` }) : null,
       el("span", { class: "badge", text: text.level }),
       text.translatedFrom ? el("span", { class: "badge uebersetzt", text: `aus dem ${text.translatedFrom} übersetzt` }) : null,
       meta ? el("span", { text: formatWords(meta.wordCount) }) : null,
     ]),
-    ...text.paragraphs.map((p) => renderParagraph(p, hasKey)),
+    ...text.paragraphs.map((p) => renderParagraph(p, hasKey, hervorheben)),
   ]);
   main.replaceChildren(article);
   restoreScroll(id);

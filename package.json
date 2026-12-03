@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --test \"tests/**/*.test.mjs\"",
-    "test:php": "docker run --rm -v \"$(pwd -W 2>/dev/null || pwd):/app\" -w /app php:8.5-cli php tests/api.test.php",
+    "test:php": "node tools/test-php.mjs",
     "words": "node tools/words.mjs",
     "merge": "node tools/merge.mjs",
     "validate": "node tools/validate.mjs",

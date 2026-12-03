@@ -9,6 +9,7 @@
   --accent: #a8622a;
   --accent-soft: rgba(184, 116, 58, 0.16);
   --accent-strong: rgba(184, 116, 58, 0.34);
+  --mark: #fff3c4;
   --border: rgba(43, 42, 39, 0.12);
   --error: #b3261e;
   --shadow: 0 8px 30px rgba(30, 20, 10, 0.18);
@@ -24,6 +25,7 @@
     --accent: #d9a76a;
     --accent-soft: rgba(217, 167, 106, 0.18);
     --accent-strong: rgba(217, 167, 106, 0.36);
+    --mark: #5a4a12;
     --border: rgba(216, 213, 207, 0.14);
     --error: #ff8a7a;
     --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
@@ -39,6 +41,7 @@
   --accent: #d9a76a;
   --accent-soft: rgba(217, 167, 106, 0.18);
   --accent-strong: rgba(217, 167, 106, 0.36);
+  --mark: #5a4a12;
   --border: rgba(216, 213, 207, 0.14);
   --error: #ff8a7a;
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
@@ -223,6 +226,8 @@ body {
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
+/* Vokabeln des Themas in Lesetexten der Lernspiele (Feld hervorheben) */
+.w.v { background: var(--mark); }
 .w.active { background: var(--accent-strong); }
 @media (hover: hover) and (pointer: fine) {
   .w:hover { background: var(--accent-soft); }
@@ -412,6 +417,9 @@ body {
 
 /* Hinweis auf übersetzte Texte */
 .badge.uebersetzt { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+
+/* Lesetext aus den Lernspielen: für welches Kind */
+.badge.kind { background: var(--mark); color: var(--text); }
 
 /* Schalter für deutsche Quellen */
 .schalter {

@@ -16,7 +16,7 @@ Texte kommen auf zwei Wegen hinein: unterwegs per **+** auf der Seite selbst, od
 
 ## Voraussetzungen am Rechner
 
-Node 22 oder neuer und SSH-Zugang zum Server als `fab` (Host-Alias `server`, siehe globale CLAUDE.md). Am Windows-Rechner nehmen die Werkzeuge automatisch den Windows-SSH-Client, weil nur er den Schlüssel aus dem Agenten nutzen kann. Für `npm run test:php` zusätzlich Docker.
+Node 22 oder neuer und SSH-Zugang zum Server als `fab` (Host-Alias `server`, siehe globale CLAUDE.md). Am Windows-Rechner nehmen die Werkzeuge automatisch den Windows-SSH-Client, weil nur er den Schlüssel aus dem Agenten nutzen kann. Für `npm run test:php` PHP 8.5 mit mbstring oder Docker.
 
 ## Text hinzufügen
 
@@ -39,6 +39,15 @@ Von Hand:
     npm run queue clear <datei>        einen Eintrag entfernen (oder --all)
     npm run publish <id>               Text aus library/ prüfen und hochladen (ersetzt einen gleichnamigen)
 
+### Lesetexte aus den Lernspielen
+
+Bestellen Eltern in den Lernspielen (spiele.stilno.de) einen englischen Lesetext, stellt das Projekt `Spiele` ihn nach der Prüfung selbst in die Bibliothek: gemischt mit den anderen Texten, mit dem Schild **für <Name des Kindes>** und mit den Vokabeln des Themas gelb hinterlegt. Ausgeblendet oder gelöscht wird so ein Text im Elternbereich der Lernspiele, dann verschwindet er auch hier; in der Bibliothek hat er kein **Löschen**.
+
+Technisch: `api.php?a=import…` über den internen Port 8080 des Servers (ohne PIN-Tür), nur mit dem Schlüssel aus `import-token` im Datenordner. Der Import ändert und löscht nur Texte mit `child`, nie die eigenen der Bibliothek. Eingerichtet wird der Schlüssel einmal auf dem Server, ohne dass er irgendwo erscheint:
+
+    sudo -u stilno php8.5 /home/stilno/htdocs/www.stilno.de/englisch-lesen/api.php import-token \
+      | sudo -u stilno-spiele php8.5 /home/stilno-spiele/htdocs/lern-ki/englisch-lesen.php schluessel-setzen
+
 ## Texte löschen
 
 Auf jeder Karte in der Bibliothek steht unten **Löschen**. Der erste Tipp fragt nach, der zweite löscht sofort und endgültig, auf allen Geräten. Das gilt für fertige Texte und für Einträge in der Warteschlange. Eine Kopie in `library/` auf einem Rechner bleibt davon unberührt.
@@ -55,7 +64,7 @@ Auf jeder Karte in der Bibliothek steht unten **Löschen**. Der erste Tipp fragt
 ## Website ändern
 
     npm test              Node-Tests
-    npm run test:php      Tests für api.php (PHP 8.5 in Docker)
+    npm run test:php      Tests für api.php (PHP am Rechner, ohne mbstring PHP 8.5 in Docker)
     npm run deploy        stempelt und lädt docs/ hoch (der Ordner wird als Ganzes ausgetauscht)
 
 Danach im Browser prüfen. `node tools/screenshot.mjs` macht Bilder auf Handy, Tablet und Desktop, hell und dunkel, und meldet JavaScript-Fehler. Es meldet sich mit einer Testsitzung der PIN-Tür an (`tor.php test-sitzung`, 10 Minuten gültig); die PIN wird dafür nie gebraucht oder verändert.
