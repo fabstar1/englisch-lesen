@@ -9,17 +9,17 @@
   },
   "scripts": {
     "test": "node --test \"tests/**/*.test.mjs\"",
-    "setup": "node tools/setup.mjs",
+    "test:php": "docker run --rm -v \"$(pwd -W 2>/dev/null || pwd):/app\" -w /app php:8.5-cli php tests/api.test.php",
     "words": "node tools/words.mjs",
     "merge": "node tools/merge.mjs",
     "validate": "node tools/validate.mjs",
-    "encrypt": "node tools/stamp.mjs && node tools/encrypt.mjs",
-    "restore": "node tools/restore.mjs",
     "queue": "node tools/queue.mjs",
+    "publish": "node tools/publish.mjs",
+    "pull": "node tools/pull.mjs",
+    "deploy": "node tools/deploy.mjs",
     "stamp": "node tools/stamp.mjs",
     "serve": "node tools/serve.mjs",
     "icons": "node tools/make-icons.mjs",
-    "fonts": "node tools/fetch-fonts.mjs",
-    "publish": "node tools/stamp.mjs && node tools/encrypt.mjs && git add docs && git commit -m \"Texte aktualisiert\" && git push"
+    "fonts": "node tools/fetch-fonts.mjs"
   }
 }

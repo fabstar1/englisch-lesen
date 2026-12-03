@@ -1,7 +1,7 @@
-// Öffentliche Leseseite: zeigt einen Text, den die Lernspiele über eine signierte Adresse bereitstellen.
-// Kein Passwort, keine Bibliothek. Die Adresse kommt aus ?text=… und muss in config.json → lesequellen stehen.
-import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=a5a0dc0d";
-import { quelleErlaubt, textFehler, stimmeWaehlen } from "./lesen-logik.js?v=a5a0dc0d";
+// Leseseite für Texte, die die Lernspiele über eine signierte Adresse bereitstellen.
+// Keine Bibliothek. Die Adresse kommt aus ?text=… und muss in config.json → lesequellen stehen.
+import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=5f172039";
+import { quelleErlaubt, textFehler, stimmeWaehlen } from "./lesen-logik.js?v=5f172039";
 
 const main = document.getElementById("main");
 const popup = document.getElementById("popup");

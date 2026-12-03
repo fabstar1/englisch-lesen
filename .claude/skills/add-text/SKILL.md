@@ -1,6 +1,6 @@
 ---
 name: add-text
-description: Legt einen Text für den Reader an (aus URL, Datei oder eingefügtem Text), übersetzt jedes Wort im Kontext ins Deutsche, prüft und verschlüsselt. Deutsche Quellen werden zuvor ins Englische übertragen. Ohne Argument wird die Warteschlange vom Handy abgearbeitet. Nutzen, wenn der Nutzer einen Text hinzufügen, importieren oder übersetzen lassen will.
+description: Legt einen Text für den Reader an (aus URL, Datei oder eingefügtem Text), übersetzt jedes Wort im Kontext ins Deutsche, prüft und veröffentlicht ihn auf dem Server. Deutsche Quellen werden zuvor ins Englische übertragen. Ohne Argument wird die Warteschlange vom Handy abgearbeitet. Nutzen, wenn der Nutzer einen Text hinzufügen, importieren oder übersetzen lassen will.
 ---
 
 # Text hinzufügen
@@ -11,20 +11,17 @@ Eingabe (Argument oder Nachricht des Nutzers): eine URL, ein Dateipfad oder dire
 
 ## Warteschlange abarbeiten (Aufruf ohne Argument)
 
-Die Seite kann unterwegs Links und Texte in `queue/` ablegen, verschlüsselt. So werden sie verarbeitet:
+Die Seite legt unterwegs Links und Texte in der Warteschlange auf dem Server ab (www.stilno.de/englisch-lesen). Die Werkzeuge erreichen sie über SSH (`tools/server.mjs`). So werden sie verarbeitet:
 
-1. `git pull` (die Einträge kommen vom Handy über GitHub).
-2. `node tools/queue.mjs list` liefert ein JSON-Array. Leer: dem Nutzer sagen, dass nichts wartet, und aufhören.
-3. **Zuerst die Löschungen.** Enthält die Liste Einträge mit `kind: "delete"`, `node tools/queue.mjs apply-deletes` ausführen. Das entfernt die Klartexte in `library/` und die Löschmarken. Die verschlüsselten Dateien räumt `encrypt.mjs` danach selbst auf, weil der Klartext fehlt.
-4. Für jeden übrigen Eintrag den Ablauf unten ausführen:
+1. `node tools/queue.mjs list` liefert ein JSON-Array. Leer: dem Nutzer sagen, dass nichts wartet, und aufhören. Scheitert der Aufruf an SSH, den Fehler nennen und aufhören.
+2. Für jeden Eintrag den Ablauf unten ausführen:
    - `kind: "url"` wie eine URL behandeln (Schritt 1 „Beschaffen").
    - `kind: "text"` wie eingefügten Text behandeln. `title` als Titel nehmen; ist er leer, einen passenden aus dem Inhalt bilden. `body` sind die Absätze, getrennt durch Leerzeilen.
    - **Ist `translate` gesetzt, zuerst ins Englische übertragen** (siehe „Deutsche Quellen" unten), danach normal weiter.
    - `addedAt` ist der Zeitpunkt der Erfassung; für `addedAt` im Text trotzdem das heutige Datum verwenden.
    - Sieht ein Eintrag offensichtlich nach einem Versehen aus (ein Satz Fehlermeldung, ein leerer Text, ein Zufallsschnipsel), nicht übersetzen, sondern nachfragen und auf Wunsch mit `node tools/queue.mjs clear <datei>` entfernen.
-5. Nach jedem fertig verschlüsselten Text `node tools/queue.mjs clear <datei>` aufrufen, damit ein Abbruch nicht alles wiederholt.
-6. Zum Schluss `npm run encrypt`, damit gelöschte Texte auch aus `docs/texts/` und dem Index verschwinden.
-7. Am Ende einmal berichten (wie viele Texte hinzugekommen, wie viele gelöscht) und fragen: „Committen und pushen?" Bei Ja: `git add docs queue && git commit -m "Warteschlange verarbeitet" && git push`.
+3. Nach jedem veröffentlichten Text `node tools/queue.mjs clear <datei>` aufrufen, damit ein Abbruch nicht alles wiederholt.
+4. Am Ende einmal berichten, wie viele Texte hinzugekommen sind. Zu committen gibt es nichts: Die Texte liegen auf dem Server, nicht im Repo.
 
 Scheitert ein einzelner Eintrag (Paywall, tote URL), diesen Eintrag stehen lassen, den Grund nennen und mit den übrigen weitermachen.
 
@@ -32,14 +29,14 @@ Scheitert ein einzelner Eintrag (Paywall, tote URL), diesen Eintrag stehen lasse
 
 1. **Beschaffen.** URL: mit WebFetch laden, Prompt: „Gib den vollständigen Artikeltext wörtlich zurück: Titel, Autor, Zwischenüberschriften und alle Absätze in Originalreihenfolge. Keine Navigation, Werbung, Bildunterschriften, Kommentare oder verwandten Links. Nichts kürzen, nichts umformulieren." Scheitert das (Paywall, Blockierung, leerer Inhalt): den Nutzer bitten, den Text einzufügen oder als Datei zu speichern, und hier abbrechen. Dateipfad: Datei lesen. Eingefügter Text: direkt verwenden.
 2. **Extrahieren.** Titel; Autor, falls erkennbar (sonst `""`); Absätze in Lesereihenfolge; Zwischenüberschriften als `h2`; eingerückte Zitate als `quote`. Wortlaut exakt erhalten. Jeder Absatz ist eine Zeile ohne Zeilenumbrüche. Nichts kürzen, umformulieren oder zusammenfassen.
-3. **Metadaten.** `id` = Datum + `-` + Slug des Titels (Kleinbuchstaben, nur a-z, 0-9 und Bindestrich, höchstens 40 Zeichen; existiert die Datei schon, `-2` anhängen). `level` nach GER schätzen (A2 bis C2). `summary` = ein deutscher Satz zum Inhalt. `source` = URL oder Angabe des Nutzers, sonst `""`.
+3. **Metadaten.** `id` = Datum + `-` + Slug des Titels (Kleinbuchstaben, nur a-z, 0-9 und Bindestrich, höchstens 40 Zeichen; existiert die Datei in `library/` schon oder steht die Id in der Ausgabe von `node tools/pull.mjs --list`, `-2` anhängen). `level` nach GER schätzen (A2 bis C2). `summary` = ein deutscher Satz zum Inhalt. `source` = URL oder Angabe des Nutzers, sonst `""`.
 4. **Klartext schreiben.** `library/<id>.json` im Format unten, `glosses` ist `{}`.
 5. **Wortliste.** `node tools/words.mjs library/<id>.json --chunk 150 --json` liefert Blöcke von Wortschlüsseln ohne Eintrag (Wörter der Grundliste sind schon abgezogen).
 6. **Übersetzen.** Ein Block: selbst übersetzen und als `library/.parts/<id>/1.json` schreiben. Mehrere Blöcke: je Block einen Unteragenten parallel starten (Agent-Tool, `subagent_type` `general-purpose`) mit dem Prompt unten; Block `n` schreibt `library/.parts/<id>/<n>.json`. Zusätzlich in einem eigenen Teil `library/.parts/<id>/wendungen.json`: Phrasal Verbs, Redewendungen und feste Ausdrücke aus dem Text als Einträge mit Leerzeichen-Schlüssel (2 bis 4 Wörter, in Kleinschreibung, genau so aufeinander folgend wie im Text, z.B. `gave up`, nicht `give up`, wenn im Text `gave up` steht).
 7. **Mergen.** `node tools/merge.mjs library/<id>.json`. Verworfene Einträge (Meldungen auf stderr) korrigieren, als neuen Teil schreiben, erneut mergen.
 8. **Prüfen.** `node tools/validate.mjs library/<id>.json`. Fehlende Wörter selbst nachliefern (`library/.parts/<id>/fehlend.json`), mergen, prüfen, bis die letzte Zeile mit `OK:` beginnt. Warnungen zu Wendungen ohne Vorkommen beheben (Schlüssel an den Text anpassen oder Eintrag aus der Datei entfernen).
-9. **Verschlüsseln.** `node tools/encrypt.mjs <id>`. Bei Exit-Code 2 fehlt das Passwort: den Nutzer bitten, im Terminal `npm run setup` auszuführen, danach `npm run encrypt`. Meldet es, dass `library/` leer ist, fehlen die Klartexte (frischer Klon): `npm run restore` holt sie zurück.
-10. **Bericht.** Titel, Wortzahl, Anzahl Einträge, Niveau. Frage: „Committen und pushen?" Bei Ja: `git add docs/texts && git commit -m "Text hinzugefügt: <Titel>" && git push`.
+9. **Veröffentlichen.** `node tools/publish.mjs <id>`. Das prüft noch einmal und legt Text und Bibliothekseintrag auf dem Server ab; ein Text mit derselben Id wird ersetzt. Sofort auf allen Geräten sichtbar, kein Commit nötig.
+10. **Bericht.** Titel, Wortzahl, Anzahl Einträge, Niveau.
 
 ## Deutsche Quellen ins Englische übertragen
 
@@ -57,7 +54,7 @@ Der Ablauf schiebt sich zwischen Schritt 2 (Extrahieren) und Schritt 3 (Metadate
 4. Inhaltstreu bleiben. Nichts hinzuerfinden, nichts weglassen, keine Meinung ändern. Zahlen, Namen und Zitate exakt übernehmen. Deutsche Eigennamen und Institutionen behalten ihren Namen, bei Bedarf mit kurzer Erläuterung im Satz („the Bundestag, Germany's federal parliament").
 5. Den Titel mit übersetzen.
 6. In die Klartextdatei zusätzlich `"translatedFrom": "Deutschen"` schreiben und `level` auf das Zielniveau setzen. `source` bleibt die deutsche Quelle. `summary` wie immer auf Deutsch.
-7. Ab hier normal weiter: Wortliste, Verglosung, Prüfung, Verschlüsselung. Verglost wird der **englische** Text.
+7. Ab hier normal weiter: Wortliste, Verglosung, Prüfung, Veröffentlichung. Verglost wird der **englische** Text.
 
 Prompt für Übersetzer-Unteragenten:
 

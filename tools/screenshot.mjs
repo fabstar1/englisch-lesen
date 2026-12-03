@@ -1,13 +1,13 @@
 // Entwicklungshilfe: Screenshots der App per Chrome/Edge headless (DevTools-Protokoll).
-// Aufruf: node tools/screenshot.mjs <url> <passwort> [outDir]
+// Aufruf: node tools/screenshot.mjs <url> <pin> [outDir]   (meldet sich an der PIN-Tür von stilno.de an)
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [url, password, outDir = "screenshots"] = process.argv.slice(2);
-if (!url || !password) {
-  console.error("Aufruf: node tools/screenshot.mjs <url> <passwort> [outDir]");
+const [url, pin, outDir = "screenshots"] = process.argv.slice(2);
+if (!url || !pin) {
+  console.error("Aufruf: node tools/screenshot.mjs <url> <pin> [outDir]");
   process.exit(2);
 }
 
@@ -100,6 +100,17 @@ async function shot(name) {
 
 mkdirSync(outDir, { recursive: true });
 await send("Page.enable");
+await send("Runtime.enable");
+const jsFehler = [];
+listeners.add((msg) => {
+  if (msg.method === "Runtime.exceptionThrown") {
+    const d = msg.params.exceptionDetails;
+    jsFehler.push((d.exception && d.exception.description) || d.text);
+  }
+  if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
+    jsFehler.push(msg.params.args.map((a) => a.value ?? a.description ?? "").join(" "));
+  }
+});
 const devices = [
   { name: "phone", width: 390, height: 844, mobile: true },
   { name: "tablet", width: 820, height: 1180, mobile: true },
@@ -112,22 +123,25 @@ try {
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
       await send("Page.navigate", { url });
       await waitEvent("Page.loadEventFired");
-      await waitFor(`document.querySelector("#password, .card, .msg")`);
-      if (await evaluate(`!!document.querySelector("#password")`)) {
-        await shot(`${scheme}-${d.name}-1-passwort`);
-        await evaluate(`(() => { const i = document.querySelector("#password"); i.value = ${JSON.stringify(password)}; i.form.requestSubmit(); })()`);
-        await waitFor(`document.querySelector(".card") || (document.querySelector(".error") || {}).textContent`);
-        const error = await evaluate(`(document.querySelector(".error") || {}).textContent || ""`);
-        if (error) throw new Error(`Anmeldung fehlgeschlagen: ${error}`);
+      await waitFor(`document.querySelector("input[name=pin], .card, .msg")`);
+      if (await evaluate(`!!document.querySelector("input[name=pin]")`)) {
+        // PIN-Tür von stilno.de: Formular abschicken, danach lädt die Seite neu.
+        await shot(`${scheme}-${d.name}-1-pin`);
+        const geladen = waitEvent("Page.loadEventFired");
+        await evaluate(`(() => { const i = document.querySelector("input[name=pin]"); i.value = ${JSON.stringify(pin)}; i.form.submit(); })()`);
+        await geladen;
+        await waitFor(`document.querySelector(".card, .msg, input[name=pin]")`);
+        const fehler = await evaluate(`(document.querySelector(".meldung") || {}).textContent || ""`);
+        if (fehler) throw new Error(`Anmeldung fehlgeschlagen: ${fehler}`);
       }
       await shot(`${scheme}-${d.name}-2-bibliothek`);
-      const id = await evaluate(`(() => { const c = document.querySelector(".card"); return c ? c.getAttribute("href").slice(4) : ""; })()`);
+      const id = await evaluate(`(() => { const c = document.querySelector("a.card[href^='#/t/']"); return c ? c.getAttribute("href").slice(4) : ""; })()`);
       if (!id) continue;
       await evaluate(`location.hash = "#/t/" + ${JSON.stringify(id)}`);
-      await waitFor(`document.querySelectorAll(".w").length > 20`);
+      await waitFor(`document.querySelectorAll(".w").length > 0`);
       await sleep(400);
       await shot(`${scheme}-${d.name}-3-text`);
-      await evaluate(`document.querySelectorAll(".w")[25].click()`);
+      await evaluate(`(() => { const w = document.querySelectorAll(".w"); w[Math.min(25, w.length - 1)].click(); })()`);
       await sleep(300);
       await shot(`${scheme}-${d.name}-4-popup`);
       await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
@@ -136,5 +150,9 @@ try {
 } finally {
   ws.close();
   proc.kill();
+}
+if (jsFehler.length) {
+  console.error(`JavaScript-Fehler auf der Seite:\n${[...new Set(jsFehler)].join("\n")}`);
+  process.exit(1);
 }
 process.exit(0);

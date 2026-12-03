@@ -16,13 +16,12 @@ function makeRoot(appExtra = "") {
   const dateien = {
     "index.html": '<link rel="stylesheet" href="styles.css">\n<script type="module" src="app.js"></script>',
     "lesen.html": '<link rel="stylesheet" href="styles.css">\n<script type="module" src="lesen.js"></script>',
-    "app.js": 'import { segment } from "./tokenizer.js";\nimport { deriveKey } from "./crypto.js";\nimport { listQueue } from "./github.js";\nimport { openAddSheet } from "./add.js";\nimport { el } from "./leser.js";\n' + appExtra,
+    "app.js": 'import { segment } from "./tokenizer.js";\nimport { ladeIndex } from "./server.js";\nimport { openAddSheet } from "./add.js";\nimport { el } from "./leser.js";\n' + appExtra,
     "leser.js": 'import { absatzTeile } from "./lesen-logik.js";',
     "lesen.js": 'import { el } from "./leser.js";\nimport { quelleErlaubt } from "./lesen-logik.js";',
     "lesen-logik.js": 'import { segment } from "./tokenizer.js";',
-    "add.js": 'import { encryptJson } from "./crypto.js";\nimport { getToken } from "./github.js";',
-    "github.js": "export const API = 1;",
-    "crypto.js": "export const K = 2;",
+    "add.js": 'import { hinzufuegen } from "./server.js";',
+    "server.js": "export const API = 1;",
     "tokenizer.js": "export const T = 3;",
     "styles.css": ":root { --x: 1px; }",
   };
@@ -33,7 +32,7 @@ const run = (root, ...args) => spawnSync("node", [TOOL, "--root", root, ...args]
 const lies = (root, name) => readFileSync(join(root, "docs", name), "utf8");
 
 test("DATEIEN enthält alle Module und die Stile", () => {
-  for (const n of ["index.html", "lesen.html", "app.js", "add.js", "github.js", "crypto.js", "tokenizer.js", "styles.css", "leser.js", "lesen.js", "lesen-logik.js"]) {
+  for (const n of ["index.html", "lesen.html", "app.js", "add.js", "server.js", "tokenizer.js", "styles.css", "leser.js", "lesen.js", "lesen-logik.js"]) {
     assert.ok(DATEIEN.includes(n), `${n} fehlt`);
   }
 });
@@ -45,8 +44,8 @@ test("ohneStempel entfernt Kennungen restlos", () => {
 });
 
 test("berechneVersion ist stabil und hängt nicht vom eigenen Stempel ab", () => {
-  const a = { "app.js": 'import "./crypto.js";', "crypto.js": "export const K = 2;" };
-  const b = { "app.js": 'import "./crypto.js?v=deadbeef";', "crypto.js": "export const K = 2;" };
+  const a = { "app.js": 'import "./server.js";', "server.js": "export const K = 2;" };
+  const b = { "app.js": 'import "./server.js?v=deadbeef";', "server.js": "export const K = 2;" };
   assert.equal(berechneVersion(a), berechneVersion(b));
   assert.match(berechneVersion(a), /^[0-9a-f]{8}$/);
 });
@@ -58,18 +57,18 @@ test("berechneVersion ändert sich, wenn sich eine Datei ändert", () => {
 });
 
 test("stempeln fasst nur die eigenen Dateien an", () => {
-  const text = 'import a from "./crypto.js";\nfetch("texts/index.json");\nel("a", { href: "https://github.com/x" });';
+  const text = 'import a from "./server.js";\nfetch("texts/index.json");\nel("a", { href: "https://github.com/x" });';
   const out = stempeln(text, "abcd1234");
-  assert.ok(out.includes('"./crypto.js?v=abcd1234"'));
+  assert.ok(out.includes('"./server.js?v=abcd1234"'));
   assert.ok(out.includes('fetch("texts/index.json")'), "Datenpfade bleiben unberührt");
   assert.ok(out.includes('"https://github.com/x"'), "fremde Adressen bleiben unberührt");
 });
 
 test("stempeln ist wiederholbar und verdoppelt nichts", () => {
-  const text = 'import a from "./crypto.js";';
+  const text = 'import a from "./server.js";';
   const einmal = stempeln(text, "abcd1234");
   assert.equal(stempeln(einmal, "abcd1234"), einmal);
-  assert.equal(stempeln(einmal, "99999999"), 'import a from "./crypto.js?v=99999999";');
+  assert.equal(stempeln(einmal, "99999999"), 'import a from "./server.js?v=99999999";');
 });
 
 test("Werkzeug stempelt index.html und alle Module", () => {
@@ -80,8 +79,8 @@ test("Werkzeug stempelt index.html und alle Module", () => {
   assert.ok(lies(root, "index.html").includes(`src="app.js?v=${version}"`));
   assert.ok(lies(root, "index.html").includes(`href="styles.css?v=${version}"`));
   assert.ok(lies(root, "app.js").includes(`"./tokenizer.js?v=${version}"`));
-  assert.ok(lies(root, "app.js").includes(`"./github.js?v=${version}"`));
-  assert.ok(lies(root, "add.js").includes(`"./crypto.js?v=${version}"`));
+  assert.ok(lies(root, "app.js").includes(`"./server.js?v=${version}"`));
+  assert.ok(lies(root, "add.js").includes(`"./server.js?v=${version}"`));
 });
 
 test("Werkzeug stempelt die Leseseite und den gemeinsamen Lesecode", () => {
@@ -110,7 +109,7 @@ test("zweiter Lauf ändert nichts mehr", () => {
 test("Änderung an einem Modul erzeugt eine neue Kennung überall", () => {
   const root = makeRoot();
   const alt = run(root).stdout.match(/Version ([0-9a-f]{8})/)[1];
-  writeFileSync(join(root, "docs", "github.js"), "export const API = 2;");
+  writeFileSync(join(root, "docs", "server.js"), "export const API = 2;");
   const neu = run(root).stdout.match(/Version ([0-9a-f]{8})/)[1];
   assert.notEqual(neu, alt);
   assert.ok(lies(root, "index.html").includes(`src="app.js?v=${neu}"`), "auch index.html bekommt die neue Kennung");

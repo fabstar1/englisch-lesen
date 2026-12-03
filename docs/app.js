@@ -1,9 +1,8 @@
-// Reader: Passwort-Ansicht, Bibliothek, Leseansicht, Popup.
-import { segment } from "./tokenizer.js?v=a5a0dc0d";
-import { deriveKey, decryptJson, encryptJson, exportKey, importKey, tokenTeilenErlaubt } from "./crypto.js?v=a5a0dc0d";
-import { listQueue, fetchQueueFile, putFile, deleteFile, queueFileName, getToken, setToken, fetchSharedTokenFile } from "./github.js?v=a5a0dc0d";
-import { openAddSheet } from "./add.js?v=a5a0dc0d";
-import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=a5a0dc0d";
+// Reader: Bibliothek, Leseansicht, Popup. Angemeldet wird an der PIN-Tür von stilno.de.
+import { segment } from "./tokenizer.js?v=5f172039";
+import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=5f172039";
+import { openAddSheet } from "./add.js?v=5f172039";
+import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=5f172039";
 
 const bar = document.getElementById("bar");
 const main = document.getElementById("main");
@@ -27,16 +26,13 @@ const store = {
 };
 
 const state = {
-  salt: null,
-  indexFile: null,
-  key: null,
+  bereit: false, // Bibliothek geladen
   index: null,
   base: {},
-  texts: new Map(), // id -> entschlüsselter Text (nur im Speicher)
+  texts: new Map(), // id -> Text (nur im Speicher)
   fontSize: 19,
   current: null, // { id, title, glosses } in der Leseansicht
-  config: null, // docs/config.json, fehlt = kein Hinzufügen möglich
-  queue: [], // entschlüsselte Warteschlangen-Einträge, je { file, kind, ... }
+  queue: [], // Warteschlangen-Einträge, je { file, kind, ... }
 };
 
 // ---------- Hilfen ----------
@@ -107,7 +103,7 @@ function changeFontSize(delta) {
 
 function renderBar() {
   bar.replaceChildren();
-  if (!state.key) return;
+  if (!state.bereit) return;
   const themeBtn = el("button", {
     class: "theme",
     "aria-label": isDark() ? "Hellen Modus einschalten" : "Dunklen Modus einschalten",
@@ -125,157 +121,57 @@ function renderBar() {
     );
   } else {
     bar.append(el("span", { class: "title", text: "Englisch lesen" }));
-    if (state.config && state.config.repo) {
-      bar.append(el("button", {
-        class: "add",
-        "aria-label": "Text oder Link hinzufügen",
-        title: "Hinzufügen",
-        text: "+",
-        onclick: () => openAddSheet({
-          key: state.key,
-          config: state.config,
-          onDone: async (modus, wirdUebersetzt) => {
-            renderMessage(
-              modus === "url" ? "Link gespeichert." : "Text gespeichert.",
-              wirdUebersetzt
-                ? "Er steht in der Warteschlange und wird zuerst ins Englische übersetzt. Das macht /add-text in Claude Code."
-                : "Er steht jetzt in der Warteschlange. In Claude Code holt /add-text ihn ab und übersetzt ihn.",
-            );
-            await loadQueue();
-            setTimeout(() => { if (!state.current) renderLibrary(); }, 1400);
-          },
-        }),
-      }));
-    }
+    bar.append(el("button", {
+      class: "add",
+      "aria-label": "Text oder Link hinzufügen",
+      title: "Hinzufügen",
+      text: "+",
+      onclick: () => openAddSheet({
+        onDone: async (modus, wirdUebersetzt) => {
+          renderMessage(
+            modus === "url" ? "Link gespeichert." : "Text gespeichert.",
+            wirdUebersetzt
+              ? "Er steht in der Warteschlange und wird zuerst ins Englische übersetzt. Das macht /add-text in Claude Code."
+              : "Er steht jetzt in der Warteschlange. In Claude Code holt /add-text ihn ab und übersetzt ihn.",
+          );
+          await loadQueue();
+          setTimeout(() => { if (!state.current) renderLibrary(); }, 1400);
+        },
+      }),
+    }));
     bar.append(themeBtn);
   }
 }
 
-// ---------- Start und Passwort ----------
+// ---------- Start ----------
 
 async function boot() {
   applyTheme();
   state.fontSize = Number(store.get("reader.fontSize", "19")) || 19;
   applyFontSize();
-  if (!globalThis.crypto || !globalThis.crypto.subtle) {
-    renderMessage("Web Crypto ist nicht verfügbar.", "Bitte die Seite über HTTPS oder localhost öffnen.");
+  let index;
+  let base;
+  try {
+    [index, base] = await Promise.all([ladeIndex(), fetchJson("base-words.json")]);
+  } catch (e) {
+    renderMessage("Die Bibliothek ist nicht erreichbar.", e.message);
     return;
   }
-  const [salt, indexFile, base, config] = await Promise.all([
-    fetchJson("texts/salt.json"),
-    fetchJson("texts/index.json"),
-    fetchJson("base-words.json"),
-    fetchJson("config.json"),
-  ]);
   state.base = base || {};
-  state.config = config;
-  if (!salt || !indexFile) {
-    renderMessage("Noch keine Texte veröffentlicht.", "In Claude Code mit /add-text einen Text anlegen, dann npm run encrypt ausführen und pushen.");
-    return;
-  }
-  state.salt = salt;
-  state.indexFile = indexFile;
-  const cached = store.get("reader.key");
-  if (cached) {
-    try {
-      const key = await importKey(cached);
-      state.index = await decryptJson(key, indexFile);
-      state.key = key;
-    } catch {
-      store.del("reader.key");
-      renderPassword("Passwort geändert oder falsch. Bitte neu eingeben.");
-      return;
-    }
-  }
-  if (!state.key) {
-    renderPassword();
-    return;
-  }
+  state.index = index;
+  state.bereit = true;
   route();
   refreshQueue();
 }
 
-/**
- * Holt das geteilte Token aus dem Repo, wenn dieses Gerät noch keines hat.
- * Ein lokal eingetragenes Token wird nie überschrieben.
- */
-async function uebernimmGeteiltesToken() {
-  if (!state.key || getToken() || !tokenTeilenErlaubt(state.config)) return false;
-  const behaelter = await fetchSharedTokenFile();
-  if (!behaelter) return false;
-  try {
-    const { token } = await decryptJson(state.key, behaelter);
-    if (token) {
-      setToken(token);
-      return true;
-    }
-  } catch {
-    /* mit diesem Passwort nicht lesbar */
-  }
-  return false;
-}
-
 /** Warteschlange nachladen und die Bibliothek auffrischen, falls sie gerade offen ist. */
 async function refreshQueue() {
-  await uebernimmGeteiltesToken();
   await loadQueue();
-  if (!state.current && state.key) renderLibrary();
+  if (!state.current && state.bereit) renderLibrary();
 }
 
-async function unlock(password) {
-  const key = await deriveKey(password, state.salt.salt, state.salt.iterations);
-  const index = await decryptJson(key, state.indexFile); // wirft bei falschem Passwort
-  state.key = key;
-  state.index = index;
-  store.set("reader.key", await exportKey(key));
-}
-
-function logout() {
-  store.del("reader.key");
-  state.key = null;
-  state.index = null;
-  state.texts.clear();
-  state.queue = [];
-  if (location.hash !== "" && location.hash !== "#/") location.hash = "#/";
-  renderPassword();
-}
-
-function renderPassword(hint = "") {
-  state.current = null;
-  pop.close();
-  renderBar();
-  const input = el("input", { type: "password", id: "password", autocomplete: "current-password", placeholder: "Passwort" });
-  const error = el("p", { class: "error", text: hint });
-  const button = el("button", { class: "btn", type: "submit", text: "Öffnen" });
-  const form = el("form", {
-    class: "gate",
-    onsubmit: async (ev) => {
-      ev.preventDefault();
-      if (!input.value) return;
-      button.disabled = true;
-      button.textContent = "Prüfe…";
-      error.textContent = "";
-      try {
-        await unlock(input.value);
-        route();
-        refreshQueue();
-      } catch (e) {
-        error.textContent = /Passwort/.test(e.message) ? "Falsches Passwort." : e.message;
-        button.disabled = false;
-        button.textContent = "Öffnen";
-        input.focus();
-      }
-    },
-  }, [
-    el("h1", { text: "Englisch lesen" }),
-    el("p", { text: "Bitte das Passwort eingeben." }),
-    input,
-    button,
-    error,
-  ]);
-  main.className = "view";
-  main.replaceChildren(form);
-  input.focus();
+async function reloadIndex() {
+  state.index = await ladeIndex();
 }
 
 function renderMessage(title, detail = "") {
@@ -289,10 +185,7 @@ function renderMessage(title, detail = "") {
 // ---------- Routing ----------
 
 function route() {
-  if (!state.key) {
-    renderPassword();
-    return;
-  }
+  if (!state.bereit) return;
   pop.close();
   const t = location.hash.match(/^#\/t\/([A-Za-z0-9-]+)$/);
   if (t) return renderText(t[1]);
@@ -303,47 +196,25 @@ function route() {
 
 // ---------- Warteschlange ----------
 
-/** Holt die Warteschlange aus dem Repo und entschlüsselt sie. Fehler sind kein Drama. */
+/** Holt die Warteschlange vom Server. Fehler sind kein Drama. */
 async function loadQueue() {
-  if (!state.config || !state.config.repo || !state.key) {
+  try {
+    state.queue = await ladeWarteschlange();
+  } catch {
     state.queue = [];
-    return;
   }
-  const dateien = await listQueue(state.config);
-  const eintraege = [];
-  for (const datei of dateien) {
-    try {
-      eintraege.push({ file: datei.name, sha: datei.sha, ...(await decryptJson(state.key, await fetchQueueFile(datei))) });
-    } catch {
-      /* Eintrag überspringen, etwa nach einem Passwortwechsel */
-    }
-  }
-  state.queue = eintraege;
 }
 
-/** Löschen geht nur mit hinterlegtem Token, sonst bleibt der Knopf weg. */
-function darfSchreiben() {
-  return Boolean(state.config && state.config.repo && getToken());
-}
-
-/** Ids, für die eine Löschung vorgemerkt ist. Diese Texte blendet die Bibliothek aus. */
-function geloeschteIds() {
-  return new Set(state.queue.filter((e) => e.kind === "delete").map((e) => e.id));
-}
-
-/**
- * Merkt einen veröffentlichten Text zum Löschen vor. Der Eintrag verschwindet sofort
- * auf allen Geräten; die Dateien selbst entfernt Claude Code beim nächsten /add-text.
- */
-async function loescheText(id, titel) {
-  const name = queueFileName();
-  const eintrag = { v: 1, kind: "delete", addedAt: new Date().toISOString(), id, title: titel };
-  await putFile(state.config, `queue/${name}`, await encryptJson(state.key, eintrag), "Warteschlange: Text zum Löschen vorgemerkt");
+/** Löscht einen fertigen Text sofort und endgültig, auf allen Geräten. */
+async function loescheText(id) {
+  await loescheTextAufServer(id);
+  state.texts.delete(id);
+  await reloadIndex();
 }
 
 /** Entfernt einen Warteschlangen-Eintrag sofort und endgültig. */
 async function loescheWarteschlangenEintrag(eintrag) {
-  await deleteFile(state.config, `queue/${eintrag.file}`, eintrag.sha, "Warteschlange: Eintrag entfernt");
+  await loescheEintrag(eintrag.file);
 }
 
 /**
@@ -444,9 +315,8 @@ function renderQueued(file) {
 
 /** Karten für die Warteschlange unterhalb der fertigen Texte. */
 function queueCards() {
-  const sichtbar = state.queue.filter((e) => e.kind !== "delete");
-  if (!sichtbar.length) return [];
-  const karten = sichtbar.map((e) => {
+  if (!state.queue.length) return [];
+  const karten = state.queue.map((e) => {
     if (e.kind === "text") {
       const titel = e.title || "Ohne Titel";
       return el("a", { class: "card wartend", href: `#/q/${e.file}` }, [
@@ -478,8 +348,7 @@ function renderLibrary() {
   state.current = null;
   renderBar();
   main.className = "view library";
-  const weg = geloeschteIds();
-  const texts = ((state.index && state.index.texts) || []).filter((t) => !weg.has(t.id));
+  const texts = (state.index && state.index.texts) || [];
   const cards = texts.map((t) => el("a", { class: "card", href: `#/t/${t.id}` }, [
     el("h2", { text: t.title }),
     el("div", { class: "meta" }, [
@@ -491,14 +360,17 @@ function renderLibrary() {
       el("span", { text: formatDate(t.addedAt) }),
     ]),
     t.summary ? el("p", { text: t.summary }) : null,
-    darfSchreiben() ? loeschKnopf("Text", () => loescheText(t.id, t.title)) : null,
+    loeschKnopf("Text", () => loescheText(t.id)),
   ]));
   const leer = cards.length === 0 && queueCards().length === 0;
   main.replaceChildren(
     el("h1", { text: "Bibliothek" }),
     ...(leer ? [el("p", { class: "msg", text: "Noch keine Texte. Tippe oben auf + oder lege in Claude Code mit /add-text einen an." })] : cards),
     ...queueCards(),
-    el("div", { class: "footer" }, [el("button", { class: "link-muted", onclick: logout, text: "Abmelden" })]),
+    el("div", { class: "footer" }, [
+      el("a", { class: "link-muted", href: "/", text: "Alle Projekte" }),
+      el("a", { class: "link-muted", href: "/_tor/abmelden", text: "Abmelden" }),
+    ]),
   );
   window.scrollTo(0, 0);
 }
@@ -507,9 +379,7 @@ function renderLibrary() {
 
 async function loadText(id) {
   if (state.texts.has(id)) return state.texts.get(id);
-  const file = await fetchJson(`texts/${id}.json`);
-  if (!file) throw new Error("Text nicht gefunden.");
-  const text = await decryptJson(state.key, file);
+  const text = await ladeText(id);
   state.texts.set(id, text);
   return text;
 }

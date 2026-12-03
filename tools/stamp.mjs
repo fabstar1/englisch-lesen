@@ -1,6 +1,6 @@
 // Hängt an alle Modul- und Stilverweise eine Versionskennung aus dem Dateiinhalt an.
-// Dadurch lädt der Browser nach einer Änderung sofort die neue Fassung, statt bis zu
-// zehn Minuten die zwischengespeicherte alte zu verwenden (GitHub Pages: max-age=600).
+// Dadurch lädt der Browser nach einer Änderung sofort die neue Fassung, statt beliebig
+// lange die zwischengespeicherte alte zu verwenden (nginx liefert .js und .css mit "expires max").
 // Aufruf: node tools/stamp.mjs [--check] [--root DIR]
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "./lib.mjs";
 
 // Dateien, deren Inhalt in die Kennung eingeht und in denen Verweise gestempelt werden.
-export const DATEIEN = ["index.html", "lesen.html", "app.js", "add.js", "github.js", "crypto.js", "tokenizer.js", "styles.css", "leser.js", "lesen.js", "lesen-logik.js"];
+export const DATEIEN = ["index.html", "lesen.html", "app.js", "add.js", "server.js", "tokenizer.js", "styles.css", "leser.js", "lesen.js", "lesen-logik.js"];
 
 /** Entfernt vorhandene Kennungen, damit die Berechnung nicht von sich selbst abhängt. */
 export const ohneStempel = (text) => text.replace(/\?v=[0-9a-f]{8}/g, "");

@@ -1,10 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
-  checkGloss, checkSchema, coverage, phraseOccurs, validateText, chunk, readPassword, paths, LEVELS, POS,
+  checkGloss, checkSchema, coverage, phraseOccurs, validateText, chunk, indexEintrag, LEVELS, POS,
 } from "../tools/lib.mjs";
 
 const fixture = () => ({
@@ -104,18 +101,11 @@ test("chunk", () => {
   assert.deepEqual(chunk([], 3), []);
 });
 
-test("readPassword: Umgebungsvariable, Datei, sonst Fehler", () => {
-  const saved = process.env.READER_PASSWORD;
-  const root = mkdtempSync(join(tmpdir(), "pw-"));
-  try {
-    process.env.READER_PASSWORD = "aus-env";
-    assert.equal(readPassword(root), "aus-env");
-    delete process.env.READER_PASSWORD;
-    assert.throws(() => readPassword(root), /npm run setup/);
-    writeFileSync(paths(root).passwordFile, "aus-datei\r\n");
-    assert.equal(readPassword(root), "aus-datei");
-  } finally {
-    if (saved === undefined) delete process.env.READER_PASSWORD;
-    else process.env.READER_PASSWORD = saved;
-  }
+test("indexEintrag: Kurzangaben für die Bibliothek, ohne Absätze und Einträge", () => {
+  const t = { ...fixture(), author: "A", source: "https://x.org", summary: "S" };
+  const e = indexEintrag(t, 42);
+  assert.deepEqual(Object.keys(e), ["id", "title", "author", "source", "addedAt", "level", "summary", "wordCount", "translatedFrom"]);
+  assert.equal(e.wordCount, 42);
+  assert.equal(e.translatedFrom, "");
+  assert.equal(indexEintrag({ ...t, translatedFrom: "Deutschen" }, 1).translatedFrom, "Deutschen");
 });

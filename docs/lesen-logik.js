@@ -1,5 +1,5 @@
 // Prüfbare Logik der öffentlichen Leseseite (ohne DOM).
-import { segment, annotate } from "./tokenizer.js?v=a5a0dc0d";
+import { segment, annotate } from "./tokenizer.js?v=5f172039";
 
 const LOKAL = new Set(["localhost", "127.0.0.1"]);
 

@@ -1,9 +1,8 @@
 // Gemeinsame Helfer für die Werkzeuge (nur Node).
-import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { keysOf, countWords, segment, annotate, normalizeKey } from "../docs/tokenizer.js";
-import { TOKEN_TEILEN_MIN } from "../docs/crypto.js";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -21,9 +20,7 @@ export function paths(root = ROOT) {
   return {
     root,
     library: join(root, "library"),
-    texts: join(root, "docs", "texts"),
     baseWords: join(root, "docs", "base-words.json"),
-    passwordFile: join(root, ".password"),
   };
 }
 
@@ -138,32 +135,11 @@ export function chunk(arr, size) {
   return out;
 }
 
-/** Passwort aus READER_PASSWORD oder .password; sonst Fehler mit Hinweis. */
-export function readPassword(root = ROOT) {
-  const env = process.env.READER_PASSWORD;
-  if (env && env.length > 0) return env;
-  const file = paths(root).passwordFile;
-  if (existsSync(file)) {
-    const pw = readFileSync(file, "utf8").replace(/[\r\n]+$/, "");
-    if (pw.length > 0) return pw;
-  }
-  throw new Error("Kein Passwort gefunden. Bitte zuerst `npm run setup` ausführen (oder READER_PASSWORD setzen).");
-}
-
-/**
- * Hält in docs/config.json fest, ob das GitHub-Token für alle Geräte hinterlegt werden darf (erst ab
- * TOKEN_TEILEN_MIN Zeichen). Bei einem kürzeren Passwort wird ein schon hinterlegtes Token (docs/token.json)
- * gelöscht. Liefert true, wenn es gelöscht wurde. Ohne config.json passiert nichts.
- */
-export function tokenTeilenSetzen(root, passwort) {
-  const configDatei = join(root, "docs", "config.json");
-  if (!existsSync(configDatei)) return false;
-  const erlaubt = passwort.length >= TOKEN_TEILEN_MIN;
-  writeJson(configDatei, { ...readJson(configDatei), tokenTeilen: erlaubt });
-  const tokenDatei = join(root, "docs", "token.json");
-  if (!erlaubt && existsSync(tokenDatei)) {
-    unlinkSync(tokenDatei);
-    return true;
-  }
-  return false;
+/** Kurzangaben eines Textes für die Bibliothek (index.json auf dem Server). */
+export function indexEintrag(text, wordCount) {
+  return {
+    id: text.id, title: text.title, author: text.author, source: text.source, addedAt: text.addedAt,
+    level: text.level, summary: text.summary, wordCount,
+    translatedFrom: text.translatedFrom || "",
+  };
 }
