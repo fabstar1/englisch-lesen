@@ -1,6 +1,6 @@
 // Formular zum Hinzufügen: eine URL oder ein eingefügter Text landen in der
 // Warteschlange auf dem Server. Claude Code übersetzt sie später.
-import { hinzufuegen } from "./server.js?v=6f63b191";
+import { hinzufuegen } from "./server.js?v=73b728f0";
 
 /** Element bauen, wie in app.js. */
 function el(tag, attrs = {}, children = []) {

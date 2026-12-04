@@ -1,8 +1,8 @@
 // Reader: Bibliothek, Leseansicht, Popup. Angemeldet wird an der PIN-Tür von stilno.de.
-import { segment } from "./tokenizer.js?v=6f63b191";
-import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=6f63b191";
-import { openAddSheet } from "./add.js?v=6f63b191";
-import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=6f63b191";
+import { segment } from "./tokenizer.js?v=73b728f0";
+import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=73b728f0";
+import { openAddSheet } from "./add.js?v=73b728f0";
+import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=73b728f0";
 
 const bar = document.getElementById("bar");
 const pfad = document.getElementById("pfad");
@@ -314,12 +314,14 @@ function renderQueued(file) {
   main.replaceChildren(el("article", { class: "article" }, [
     el("h1", { text: titel }),
     el("div", { class: "meta byline" }, [
-      el("span", { class: "badge wartet", text: "noch nicht übersetzt" }),
+      wartetSchild(eintrag, "noch nicht übersetzt"),
       el("span", { text: formatWords(paragraphs.reduce((n, p) => n + segment(p.text).filter((s) => s.type === "word").length, 0)) }),
     ]),
-    el("p", { class: "hinweis", text: eintrag.translate
-      ? `Dieser Text ist noch auf Deutsch. In Claude Code überträgt /add-text ihn ins Englische (Niveau ${eintrag.targetLevel || "B2"}) und übersetzt dann jedes Wort.`
-      : "Die Übersetzungen fehlen noch. Häufige Wörter kommen aus der Grundliste. In Claude Code holt /add-text den Text ab und übersetzt ihn vollständig." }),
+    el("p", { class: "hinweis", text: eintrag.status === "fehler"
+      ? "Die Übersetzung ist fehlgeschlagen. Um es noch einmal zu versuchen, den Eintrag löschen und den Text neu einfügen."
+      : eintrag.translate
+        ? `Dieser Text ist noch auf Deutsch. Claude überträgt ihn auf dem Server von selbst ins Englische (Niveau ${eintrag.targetLevel || "B2"}) und übersetzt dann jedes Wort.`
+        : "Die Übersetzungen fehlen noch. Häufige Wörter kommen aus der Grundliste. Claude übersetzt den Text auf dem Server von selbst." }),
     ...paragraphs.map((p) => renderParagraph(p, () => false)),
   ]));
   restoreScroll(`q/${file}`);
