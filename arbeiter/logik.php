@@ -1,0 +1,354 @@
+<?php
+declare(strict_types=1);
+
+/* Logik des Arbeiters (ohne Kommandozeile, damit sie sich testen lässt). Braucht docs/api.php und pruefung.php.
+
+   Ein Eintrag läuft so: Lauf 1 von Claude beschafft den Text und schreibt text.json (oder fehler.txt). Der Arbeiter
+   berechnet die Wörter ohne Übersetzung und gibt sie als woerter.json vor; Lauf 2 (gleiche Sitzung) übersetzt sie nach
+   teile/<n>.json. Danach prüft der Arbeiter; fehlt noch etwas, bessert Claude höchstens zweimal nach. Erst ein
+   geprüfter Text kommt in die Bibliothek. */
+
+const CLAUDE_WERKZEUGE = 'Read,Write,Edit,Glob,Grep,WebFetch,Agent';
+const CLAUDE_MODELL = 'opus';
+const CLAUDE_ZEITGRENZE = 1800;
+const BLOCK_GROESSE = 150;
+const NACHBESSERUNGEN = 2;
+const LIMIT_PAUSE = 1800;
+const GRENZE_STANDARD = 10;
+const LIMIT_MUSTER = '/usage limit|limit reached|rate limit|5-hour limit|weekly limit|hit your limit/i';
+const ANMELDUNG_MUSTER = '/oauth|unauthori[sz]ed|\b401\b|invalid api key|\/login|not logged in|authentication/i';
+const ANMELDUNG_TEXT = 'Die Anmeldung von Claude auf dem Server ist abgelaufen.';
+
+// ---------------------------------------------------------------- Claude
+
+function claude_befehl(string $prompt, ?string $sitzung): array
+{
+    $befehl = [getenv('CLAUDE_BIN') ?: 'claude', '-p', str_replace(chr(0), '', $prompt),
+        '--output-format', 'json',
+        '--model', CLAUDE_MODELL,
+        '--tools', CLAUDE_WERKZEUGE,
+        '--allowedTools', CLAUDE_WERKZEUGE,
+        '--append-system-prompt-file', __DIR__ . '/anweisungen.md'];
+    if ($sitzung !== null) {
+        array_push($befehl, '--resume', $sitzung);
+    }
+    return $befehl;
+}
+
+/** Startet den Befehl im Arbeitsordner und beendet ihn nach der Zeitgrenze (wie Spiele/ki/arbeiter-logik.php). */
+function claude_ausfuehren(array $befehl, string $ordner, int $zeitgrenze = CLAUDE_ZEITGRENZE): array
+{
+    $proz = proc_open($befehl, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $ordner);
+    if (!is_resource($proz)) {
+        return ['code' => -1, 'json' => null, 'fehlerausgabe' => 'Claude ließ sich nicht starten.'];
+    }
+    fclose($pipes[0]);
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+    $aus = '';
+    $fehler = '';
+    $ende = microtime(true) + $zeitgrenze;
+    $abgebrochen = false;
+    while (!feof($pipes[1]) || !feof($pipes[2])) {
+        $rest = $ende - microtime(true);
+        if ($rest <= 0) {
+            proc_terminate($proz, 9);
+            $fehler .= "\nZeitgrenze von $zeitgrenze Sekunden überschritten.";
+            $abgebrochen = true;
+            break;
+        }
+        $lesen = array_filter([$pipes[1], $pipes[2]], fn($p) => !feof($p));
+        $schreiben = null;
+        $sonst = null;
+        if (@stream_select($lesen, $schreiben, $sonst, 0, (int) min(200000, $rest * 1e6)) === false) {
+            break;
+        }
+        foreach ($lesen as $p) {
+            $stueck = (string) fread($p, 65536);
+            if ($p === $pipes[1]) {
+                $aus .= $stueck;
+            } else {
+                $fehler .= $stueck;
+            }
+        }
+    }
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $code = proc_close($proz);
+    $json = json_decode(trim($aus), true);
+    return ['code' => $abgebrochen ? -1 : $code, 'json' => is_array($json) ? $json : null, 'fehlerausgabe' => $fehler];
+}
+
+/** 'ok' | 'limit' | 'anmeldung' | 'fehler' */
+function ergebnis_art(array $lauf): string
+{
+    $json = $lauf['json'];
+    if ($lauf['code'] === 0 && is_array($json) && ($json['is_error'] ?? true) === false) {
+        return 'ok';
+    }
+    $text = (is_array($json) ? (string) ($json['result'] ?? '') : '') . "\n" . $lauf['fehlerausgabe'];
+    if (preg_match(LIMIT_MUSTER, $text)) {
+        return 'limit';
+    }
+    if (preg_match(ANMELDUNG_MUSTER, $text)) {
+        return 'anmeldung';
+    }
+    return 'fehler';
+}
+
+function beschaffen_prompt(array $eintrag): string
+{
+    $zeilen = [
+        'Neuer Eintrag aus der Warteschlange. Er steht in eintrag.json im Arbeitsordner.',
+        'Schritt 1 der Anweisungen: Beschaffe und extrahiere den Text und schreibe text.json mit leerem glosses ({}). Übersetze noch keine Wörter, die Liste bekommst du danach.',
+        'Lässt sich die Quelle nicht laden oder ist der Eintrag offensichtlich ein Versehen, schreibe stattdessen fehler.txt mit einem Satz Grund.',
+    ];
+    if (($eintrag['translate'] ?? false) === true) {
+        $zeilen[] = 'Der Eintrag verlangt, den deutschen Text zuerst ins Englische zu übertragen. Zielniveau: '
+            . ($eintrag['targetLevel'] ?? 'B2') . '.';
+    }
+    $zeilen[] = 'Antworte am Ende nur mit dem Titel.';
+    return implode("\n", $zeilen);
+}
+
+function uebersetzen_prompt(int $bloecke, array $maengel, int $runde): string
+{
+    $zeilen = [$runde === 0 ? 'Schritt 2 der Anweisungen: Übersetze die Wörter.' : "Nachbesserung $runde von " . NACHBESSERUNGEN . ': Die Prüfung hat Mängel gefunden.'];
+    if ($bloecke === 1) {
+        $zeilen[] = 'woerter.json enthält einen Block mit Wortschlüsseln ohne Übersetzung. Übersetze sie selbst und schreibe teile/1.json.';
+    } elseif ($bloecke > 1) {
+        $zeilen[] = "woerter.json enthält $bloecke Blöcke mit Wortschlüsseln ohne Übersetzung. Starte je Block einen Unteragenten, alle parallel, mit dem Prompt aus den Anweisungen; Block n schreibt teile/n.json.";
+    }
+    if ($runde === 0) {
+        $zeilen[] = 'Schreibe außerdem die Wendungen des Textes nach teile/wendungen.json.';
+    }
+    if ($maengel !== []) {
+        $zeilen[] = "Behebe außerdem in text.json:\n- " . implode("\n- ", array_slice($maengel, 0, 50));
+    }
+    $zeilen[] = 'Antworte am Ende nur mit „fertig“.';
+    return implode("\n", $zeilen);
+}
+
+// ---------------------------------------------------------------- Zustand und Hilfen
+
+function zustand_lesen(string $heute): array
+{
+    $z = json_lesen(daten() . '/arbeiter.json');
+    $z = is_array($z) ? $z : [];
+    return [
+        'tag' => $heute,
+        'anzahl' => ($z['tag'] ?? '') === $heute ? (int) ($z['anzahl'] ?? 0) : 0,
+        'grenze' => is_int($z['grenze'] ?? null) ? $z['grenze'] : GRENZE_STANDARD,
+    ];
+}
+
+function zustand_schreiben(array $z): void
+{
+    json_schreiben(daten() . '/arbeiter.json', $z);
+}
+
+function text_slug(string $titel): string
+{
+    $s = strtr(mb_strtolower($titel), ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss']);
+    $s = trim((string) preg_replace('/[^a-z0-9]+/', '-', $s), '-');
+    $s = rtrim(substr($s, 0, 40), '-');
+    return $s === '' ? 'text' : $s;
+}
+
+function text_id(string $titel, string $heute, array $vergeben): string
+{
+    $basis = "$heute-" . text_slug($titel);
+    $id = $basis;
+    for ($n = 2; in_array($id, $vergeben, true); $n++) {
+        $id = "$basis-$n";
+    }
+    return $id;
+}
+
+function kurz(string $s, int $max = 300): string
+{
+    $s = trim((string) preg_replace('/\s+/u', ' ', $s));
+    return mb_strlen($s) > $max ? mb_substr($s, 0, $max - 1) . '…' : $s;
+}
+
+/** Für JSON: leere Übersetzungen als Objekt {} statt Liste []. */
+function als_json_text(array $text): array
+{
+    if (($text['glosses'] ?? null) === []) {
+        $text['glosses'] = new stdClass();
+    }
+    return $text;
+}
+
+function ordner_loeschen(string $ordner): void
+{
+    if (!is_dir($ordner)) {
+        return;
+    }
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ordner, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($it as $f) {
+        $f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname());
+    }
+    rmdir($ordner);
+}
+
+/** Arbeitsordner, zu denen es keinen Eintrag mehr gibt, löschen. */
+function arbeit_aufraeumen(): void
+{
+    $da = array_map(fn($e) => basename($e['file'], '.json'), queue_liste());
+    foreach (glob(daten() . '/arbeit/*', GLOB_ONLYDIR) ?: [] as $ordner) {
+        if (!in_array(basename($ordner), $da, true)) {
+            ordner_loeschen($ordner);
+        }
+    }
+}
+
+/** Übersetzungen aus teile/*.json in den Text holen (Schlüssel normalisiert, spätere Teile gewinnen), Teile löschen. */
+function teile_einlesen(array $text, string $ordner): array
+{
+    $g = is_array($text['glosses'] ?? null) ? $text['glosses'] : [];
+    $s = fn($x) => is_string($x) ? $x : '';
+    $dateien = glob("$ordner/teile/*.json") ?: [];
+    sort($dateien);
+    foreach ($dateien as $d) {
+        $teil = json_lesen($d);
+        foreach (is_array($teil) ? $teil : [] as $k => $v) {
+            $k = (string) preg_replace('/\s+/u', ' ', pr_schluessel(trim((string) $k)));
+            if (is_array($v) && $k !== '') {
+                $g[$k] = ['de' => trim($s($v['de'] ?? '')), 'base' => $s($v['base'] ?? ''), 'pos' => $s($v['pos'] ?? ''), 'note' => $s($v['note'] ?? '')];
+            }
+        }
+        unlink($d);
+    }
+    $text['glosses'] = $g;
+    return $text;
+}
+
+// ---------------------------------------------------------------- Ein Eintrag
+
+/** Setzt einen Eintrag auf fehlgeschlagen. */
+function eintrag_fehler(array $eintrag, string $grund): string
+{
+    queue_status_setzen($eintrag['file'], ['status' => 'fehler', 'grund' => kurz($grund), 'seit' => null]);
+    return 'fehler';
+}
+
+/** Ein Lauf von Claude endete nicht mit Erfolg: Limit, Anmeldung oder Abbruch. */
+function lauf_ende(array $eintrag, string $art, array $lauf, int $jetzt): string
+{
+    if ($art === 'limit') {
+        queue_status_setzen($eintrag['file'], ['status' => null, 'seit' => null, 'nicht_vor' => $jetzt + LIMIT_PAUSE]);
+        return 'limit';
+    }
+    if ($art === 'anmeldung') {
+        eintrag_fehler($eintrag, ANMELDUNG_TEXT);
+        return 'anmeldung';
+    }
+    $text = is_array($lauf['json']) ? (string) ($lauf['json']['result'] ?? '') : '';
+    return eintrag_fehler($eintrag, 'Claude brach ab: ' . kurz($text . ' ' . $lauf['fehlerausgabe'], 200));
+}
+
+/**
+ * Bearbeitet einen Eintrag, der schon auf „arbeit“ steht. Liefert 'ok', 'fehler', 'limit', 'anmeldung' oder 'verworfen'.
+ * $ausfuehren hat die Signatur von claude_ausfuehren (Tests geben die Attrappe hinein).
+ */
+function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, array $grund, callable $protokoll): string
+{
+    $ordner = daten() . '/arbeit/' . basename($eintrag['file'], '.json');
+    ordner_loeschen($ordner);
+    mkdir("$ordner/teile", 0700, true);
+    $roh = array_diff_key($eintrag, array_flip(['file', 'status', 'seit', 'grund', 'nicht_vor']));
+    json_schreiben("$ordner/eintrag.json", $roh);
+    $heute = date('Y-m-d', $jetzt);
+
+    $lauf = $ausfuehren(claude_befehl(beschaffen_prompt($eintrag), null), $ordner);
+    $art = ergebnis_art($lauf);
+    if ($art !== 'ok') {
+        return lauf_ende($eintrag, $art, $lauf, $jetzt);
+    }
+    $sitzung = is_string($lauf['json']['session_id'] ?? null) ? $lauf['json']['session_id'] : null;
+    if (is_file("$ordner/fehler.txt")) {
+        return eintrag_fehler($eintrag, (string) file_get_contents("$ordner/fehler.txt"));
+    }
+    $text = json_lesen("$ordner/text.json");
+    if (!is_array($text)) {
+        return eintrag_fehler($eintrag, 'Claude hat keinen Text geschrieben.');
+    }
+    $id = text_id(is_string($text['title'] ?? null) ? $text['title'] : '', $heute, text_ids());
+    $protokoll("  Text „" . kurz((string) ($text['title'] ?? ''), 80) . "“ als $id");
+
+    for ($runde = 0; ; $runde++) {
+        $text['id'] = $id;
+        $text['addedAt'] = $heute;
+        $text = teile_einlesen($text, $ordner);
+        $befund = pr_pruefen($text, $grund);
+        foreach ([...$befund['ueberzaehlig'], ...$befund['wendungen_ohne']] as $k) {
+            unset($text['glosses'][$k]);
+        }
+        $maengel = [...$befund['fehler'], ...($befund['fehler'] === [] ? pr_steuerzeichen_fehler($text) : [])];
+        if ($maengel === [] && $befund['fehlend'] === []) {
+            break;
+        }
+        if ($runde > NACHBESSERUNGEN) {
+            return eintrag_fehler($eintrag, 'Der Text bestand die Prüfung nicht: ' . count($maengel) . ' Fehler, '
+                . count($befund['fehlend']) . ' Wörter ohne Übersetzung.');
+        }
+        $protokoll("  Runde $runde: " . count($befund['fehlend']) . ' Wörter offen, ' . count($maengel) . ' Fehler');
+        json_schreiben("$ordner/text.json", als_json_text($text));
+        $bloecke = array_chunk($befund['fehlend'], BLOCK_GROESSE);
+        json_schreiben("$ordner/woerter.json", $bloecke);
+        $lauf = $ausfuehren(claude_befehl(uebersetzen_prompt(count($bloecke), $maengel, $runde), $sitzung), $ordner);
+        $art = ergebnis_art($lauf);
+        if ($art !== 'ok') {
+            return lauf_ende($eintrag, $art, $lauf, $jetzt);
+        }
+        $neu = json_lesen("$ordner/text.json");
+        if (is_array($neu)) {
+            $text = $neu;
+        }
+    }
+
+    if (queue_eintrag($eintrag['file']) === null) {
+        ordner_loeschen($ordner);
+        return 'verworfen';
+    }
+    text_speichern(als_json_text($text), pr_index_eintrag($text, $befund['woerter']));
+    queue_loeschen($eintrag['file']);
+    ordner_loeschen($ordner);
+    return 'ok';
+}
+
+// ---------------------------------------------------------------- Hauptschleife
+
+/** Arbeitet Einträge ab, bis keiner offen ist, die Tagesgrenze erreicht ist oder Claude nicht kann. */
+function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $protokoll): void
+{
+    arbeit_aufraeumen();
+    while (true) {
+        $jetzt = $uhr();
+        $z = zustand_lesen(date('Y-m-d', $jetzt));
+        if ($z['anzahl'] >= $z['grenze']) {
+            $protokoll("Tagesgrenze von {$z['grenze']} erreicht");
+            return;
+        }
+        $e = queue_naechster($jetzt);
+        if ($e === null) {
+            return;
+        }
+        if (!queue_status_setzen($e['file'], ['status' => 'arbeit', 'seit' => $jetzt, 'grund' => null, 'nicht_vor' => null])) {
+            continue;
+        }
+        $z['anzahl']++;
+        zustand_schreiben($z);
+        $protokoll("Beginne {$e['file']} (" . ($e['kind'] === 'url' ? $e['url'] : 'Text') . ')');
+        try {
+            $art = eintrag_bearbeiten($e, $ausfuehren, $jetzt, $grund, $protokoll);
+        } catch (Throwable $t) {
+            $art = eintrag_fehler($e, 'Interner Fehler: ' . $t->getMessage());
+        }
+        $protokoll("Ende {$e['file']}: $art");
+        if ($art === 'limit' || $art === 'anmeldung') {
+            return;
+        }
+    }
+}
