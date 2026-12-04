@@ -1,0 +1,109 @@
+{
+  "grundwoerter": { "the": { "de": "der, die, das" }, "and": { "de": "und" }, "he": { "de": "er" } },
+  "faelle": [
+    {
+      "name": "gültig, mit Apostroph und Bindestrich",
+      "text": {
+        "id": "2026-12-04-a-toy", "title": "A Toy", "author": "", "source": "", "addedAt": "2026-12-04",
+        "level": "A2", "summary": "Ein Spielzeug.",
+        "paragraphs": [{ "type": "h2", "text": "A Toy" }, { "type": "p", "text": "The cat’s well-known toy." }],
+        "glosses": {
+          "a": { "de": "ein", "base": "", "pos": "Artikel", "note": "" },
+          "cat's": { "de": "der Katze", "base": "cat", "pos": "Substantiv", "note": "" },
+          "toy": { "de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": "" },
+          "well-known": { "de": "bekannt", "base": "", "pos": "Adjektiv", "note": "" }
+        }
+      },
+      "erwartet": { "schemaFehler": false, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 6,
+                    "schluessel": ["a", "cat's", "the", "toy", "well-known"] }
+    },
+    {
+      "name": "fehlende Wörter, Zahl ist kein Wort",
+      "text": {
+        "id": "2026-12-04-dog", "title": "Dog", "author": "", "source": "", "addedAt": "2026-12-04",
+        "level": "A2", "summary": "Ein Hund.",
+        "paragraphs": [{ "type": "p", "text": "The dog gave up 3 times." }],
+        "glosses": {}
+      },
+      "erwartet": { "schemaFehler": false, "fehlend": ["dog", "gave", "times", "up"], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 5,
+                    "schluessel": ["dog", "gave", "the", "times", "up"] }
+    },
+    {
+      "name": "Wendungen, eine über eine Zahl hinweg kommt nicht vor",
+      "text": {
+        "id": "2026-12-04-gave", "title": "Gave", "author": "", "source": "", "addedAt": "2026-12-04",
+        "level": "A2", "summary": "Aufgeben.",
+        "paragraphs": [{ "type": "p", "text": "He gave up 3 times and gave in." }],
+        "glosses": {
+          "gave": { "de": "geben", "base": "give", "pos": "Verb", "note": "" },
+          "up": { "de": "auf", "base": "", "pos": "Adverb", "note": "" },
+          "times": { "de": "Mal", "base": "time", "pos": "Substantiv", "note": "" },
+          "in": { "de": "ein", "base": "", "pos": "Adverb", "note": "" },
+          "gave up": { "de": "aufgeben", "base": "give up", "pos": "Phrasal Verb", "note": "" },
+          "gave in": { "de": "nachgeben", "base": "give in", "pos": "Phrasal Verb", "note": "" },
+          "up times": { "de": "x", "base": "", "pos": "Wendung", "note": "" }
+        }
+      },
+      "erwartet": { "schemaFehler": false, "fehlend": [], "wendungenOhne": ["up times"], "ueberzaehlig": [], "woerter": 7,
+                    "schluessel": ["and", "gave", "he", "in", "times", "up"] }
+    },
+    {
+      "name": "unbekannte Wortart",
+      "text": {
+        "id": "2026-12-04-toy", "title": "Toy", "author": "", "source": "", "addedAt": "2026-12-04",
+        "level": "A2", "summary": "Ein Spielzeug.",
+        "paragraphs": [{ "type": "p", "text": "The toy." }],
+        "glosses": { "toy": { "de": "das Spielzeug", "base": "", "pos": "Nomen", "note": "" } }
+      },
+      "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
+                    "schluessel": ["the", "toy"] }
+    },
+    {
+      "name": "Zeilenumbruch im Absatz",
+      "text": {
+        "id": "2026-12-04-end", "title": "End", "author": "", "source": "", "addedAt": "2026-12-04",
+        "level": "A2", "summary": "Ende.",
+        "paragraphs": [{ "type": "p", "text": "The toy.\nThe end." }],
+        "glosses": {}
+      },
+      "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
+                    "schluessel": ["end", "the", "toy"] }
+    },
+    {
+      "name": "Eintrag ohne Vorkommen",
+      "text": {
+        "id": "2026-12-04-banana", "title": "Banana", "author": "", "source": "", "addedAt": "2026-12-04",
+        "level": "A2", "summary": "Keine Banane.",
+        "paragraphs": [{ "type": "p", "text": "The toy." }],
+        "glosses": {
+          "toy": { "de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": "" },
+          "banana": { "de": "die Banane", "base": "", "pos": "Substantiv", "note": "" }
+        }
+      },
+      "erwartet": { "schemaFehler": false, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": ["banana"], "woerter": 2,
+                    "schluessel": ["the", "toy"] }
+    },
+    {
+      "name": "Schlüssel nicht klein geschrieben",
+      "text": {
+        "id": "2026-12-04-big", "title": "Big", "author": "", "source": "", "addedAt": "2026-12-04",
+        "level": "A2", "summary": "Groß.",
+        "paragraphs": [{ "type": "p", "text": "The toy." }],
+        "glosses": { "Toy": { "de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": "" } }
+      },
+      "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
+                    "schluessel": ["the", "toy"] }
+    },
+    {
+      "name": "fehlende Pflichtfelder",
+      "text": {
+        "id": "2026-12-04-leer", "title": "", "author": "", "addedAt": "2026-12-04",
+        "level": "A1", "summary": "Leer.",
+        "paragraphs": [{ "type": "p", "text": "The toy." }],
+        "glosses": {}
+      },
+      "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
+                    "schluessel": ["the", "toy"] }
+    }
+  ]
+}
