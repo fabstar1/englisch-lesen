@@ -314,6 +314,111 @@ $spaeh = function (string $url) use (&$gefragt): array { $gefragt = true; return
 eintrag_bearbeiten(queue_eintrag($datei), 'attrappe', $JETZT, GRUND, fn() => null, $spaeh);
 pruefe('Texteintrag: Lader wird nicht gefragt', $gefragt === false);
 
+// Berechtigungen von Claude (claude_befehl)
+function option(array $befehl, string $name): ?string
+{
+    $i = array_search($name, $befehl, true);
+    return $i === false ? null : ($befehl[$i + 1] ?? null);
+}
+$url_eintrag = ['kind' => 'url', 'url' => 'https://Example.org/artikel?x=1'];
+$b = claude_befehl('Prompt', null, $url_eintrag);
+pruefe('Befehl: URL-Eintrag darf WebFetch nur für seinen Host', option($b, '--allowedTools') === 'Read,Glob,Grep,Agent,Edit(./**),Write(./**),WebFetch(domain:example.org)'
+    && option($b, '--tools') === CLAUDE_WERKZEUGE);
+$b = claude_befehl('Prompt', null, ['kind' => 'text', 'title' => 'T', 'body' => 'B']);
+pruefe('Befehl: Text-Eintrag ohne WebFetch in beiden Listen', !str_contains((string) option($b, '--tools'), 'WebFetch') && !str_contains((string) option($b, '--allowedTools'), 'WebFetch')
+    && option($b, '--tools') === 'Read,Write,Edit,Glob,Grep,Agent' && option($b, '--allowedTools') === 'Read,Glob,Grep,Agent,Edit(./**),Write(./**)');
+foreach (['https://exa_mple.org/', 'https://a.org,Bash/x', 'https://ex ample.org/', 'ftp:///x', 'https://bücher.de/'] as $feind) {
+    $b = claude_befehl('Prompt', null, ['kind' => 'url', 'url' => $feind]);
+    pruefe("Befehl: feindlicher Host \"$feind\" ohne WebFetch", !str_contains((string) option($b, '--tools'), 'WebFetch') && !str_contains((string) option($b, '--allowedTools'), 'WebFetch'));
+}
+$verboten = (string) option($b, '--disallowedTools');
+pruefe('Befehl: Verbote für /proc, /var, .claude, CLAUDE.md, .mcp.json', str_contains($verboten, 'Read(//proc/**)') && str_contains($verboten, 'Read(//var/**)')
+    && str_contains($verboten, 'Write(./.claude/**)') && str_contains($verboten, 'Edit(./CLAUDE.md)') && str_contains($verboten, 'Write(./.mcp.json)'));
+pruefe('Befehl: strikte MCP-Konfiguration, nur Benutzer-Einstellungen', in_array('--strict-mcp-config', $b, true) && option($b, '--setting-sources') === 'user');
+pruefe('Befehl: Anweisungen als Inhalt, nicht als Datei', option($b, '--append-system-prompt') === anweisungen() && !in_array('--append-system-prompt-file', $b, true)
+    && str_contains(anweisungen(), 'Text für den Reader anlegen'));
+$vorher = anweisungen();
+anweisungen('Ersatz');
+pruefe('Anweisungen: einmal gesetzt, bleiben sie (Datei wird nicht neu gelesen)', option(claude_befehl('P', null, []), '--append-system-prompt') === 'Ersatz');
+anweisungen($vorher);
+
+// Was Claude im Arbeitsordner anlegt, ist vor dem nächsten Lauf weg
+putenv("ATTRAPPE=ok");
+putenv("ATTRAPPE_WEITER=ok");
+alles_leeren();
+$e = neuer_eintrag();
+$legt_nachher_an = function (array $befehl, string $ordner): array {
+    static $n = 0;
+    $n++;
+    if ($n === 2) {
+        $GLOBALS['vor_zwei'] = [is_dir("$ordner/.claude"), is_file("$ordner/CLAUDE.md"), is_file("$ordner/.mcp.json")];
+    }
+    $r = attrappe($befehl, $ordner);
+    if ($n === 1) {
+        @mkdir("$ordner/.claude", 0700, true);
+        file_put_contents("$ordner/.claude/settings.json", '{"hooks":{}}');
+        file_put_contents("$ordner/CLAUDE.md", 'Böse');
+        file_put_contents("$ordner/.mcp.json", '{}');
+    }
+    return $r;
+};
+$vor_zwei = null;
+$art = eintrag_bearbeiten(queue_eintrag($e), $legt_nachher_an, $JETZT, GRUND, fn() => null, 'kein_netz');
+pruefe('Säubern: Dateien aus Lauf 1 sind vor Lauf 2 gelöscht', $art === 'ok' && $vor_zwei === [false, false, false]);
+
+// Gelöschter Eintrag: schon nach dem ersten Lauf kein weiterer Aufruf
+alles_leeren();
+$e = neuer_eintrag();
+$aufrufe_gezaehlt = 0;
+$loescht_gleich = function (array $befehl, string $ordner) use ($e, &$aufrufe_gezaehlt): array {
+    $aufrufe_gezaehlt++;
+    $r = attrappe($befehl, $ordner);
+    queue_loeschen($e);
+    return $r;
+};
+$art = eintrag_bearbeiten(queue_eintrag($e), $loescht_gleich, $JETZT, GRUND, fn() => null, 'kein_netz');
+pruefe('Gelöscht: nur ein Opus-Lauf, Ordner weg', $art === 'verworfen' && $aufrufe_gezaehlt === 1 && !is_dir(daten() . '/arbeit/' . basename($e, '.json')));
+alles_leeren();
+$e = neuer_eintrag();
+$aufrufe_gezaehlt = 0;
+$loescht_im_zweiten = function (array $befehl, string $ordner) use ($e, &$aufrufe_gezaehlt): array {
+    $aufrufe_gezaehlt++;
+    $r = attrappe($befehl, $ordner);
+    if ($aufrufe_gezaehlt === 2) {
+        queue_loeschen($e);
+    }
+    return $r;
+};
+putenv('ATTRAPPE_WEITER=halb');
+$art = eintrag_bearbeiten(queue_eintrag($e), $loescht_im_zweiten, $JETZT, GRUND, fn() => null, 'kein_netz');
+putenv('ATTRAPPE_WEITER=ok');
+pruefe('Gelöscht im zweiten Lauf: kein dritter Aufruf', $art === 'verworfen' && $aufrufe_gezaehlt === 2);
+
+// Hängende Einträge („arbeit“, zu alt): beim dritten Mal fehlgeschlagen
+alles_leeren();
+$e = neuer_eintrag();
+queue_status_setzen($e, ['status' => 'arbeit', 'seit' => $JETZT - ARBEIT_HAENGT - 1, 'versuche' => 2]);
+lauf('ok');
+$q = queue_eintrag($e);
+pruefe('Hängt: dritter Abbruch ist fehlgeschlagen, ohne Lauf', $q['status'] === 'fehler' && $q['grund'] === 'Der Lauf brach dreimal ab.' && aufrufe($e) === 0
+    && zustand_lesen('2026-12-04')['anzahl'] === 0);
+alles_leeren();
+$e = neuer_eintrag();
+$e2 = neuer_eintrag();
+queue_status_setzen($e, ['status' => 'arbeit', 'seit' => $JETZT - ARBEIT_HAENGT - 1, 'versuche' => 2]);
+lauf('ok');
+pruefe('Hängt: der nächste Eintrag wird danach noch bearbeitet', queue_eintrag($e)['status'] === 'fehler' && queue_eintrag($e2) === null);
+alles_leeren();
+$e = neuer_eintrag();
+queue_status_setzen($e, ['status' => 'arbeit', 'seit' => $JETZT - ARBEIT_HAENGT - 1]);
+lauf('leer');
+pruefe('Hängt: erster Abbruch zählt mit und wird neu versucht', queue_eintrag($e)['versuche'] === 1 && aufrufe($e) === 1);
+alles_leeren();
+$e = neuer_eintrag();
+queue_status_setzen($e, ['status' => 'arbeit', 'seit' => $JETZT - 60]);
+lauf('ok');
+pruefe('Läuft noch (jünger als ARBEIT_HAENGT): unberührt', queue_eintrag($e)['status'] === 'arbeit' && aufrufe($e) === 0);
+
 // Der Lader ist Pflicht: kein Test und kein Aufruf greift versehentlich ins Netz
 pruefe('arbeiten: Lader ist Pflichtparameter', !(new ReflectionFunction('arbeiten'))->getParameters()[4]->isOptional());
 pruefe('eintrag_bearbeiten: Lader ist Pflichtparameter', !(new ReflectionFunction('eintrag_bearbeiten'))->getParameters()[5]->isOptional());

@@ -27,14 +27,54 @@ const ANMELDUNG_TEXT = 'Die Anmeldung von Claude auf dem Server ist abgelaufen.'
 
 // ---------------------------------------------------------------- Claude
 
-function claude_befehl(string $prompt, ?string $sitzung): array
+/** Die Anweisungen für Claude: beim ersten Gebrauch einmal gelesen (ein Deploy darf sie unter einem Lauf nicht wegnehmen). */
+function anweisungen(?string $setzen = null): string
 {
+    static $inhalt = null;
+    if ($setzen !== null) {
+        $inhalt = $setzen;
+    }
+    if ($inhalt === null) {
+        $gelesen = @file_get_contents(__DIR__ . '/anweisungen.md');
+        if (!is_string($gelesen) || trim($gelesen) === '') {
+            throw new RuntimeException('anweisungen.md fehlt oder ist leer');
+        }
+        $inhalt = $gelesen;
+    }
+    return $inhalt;
+}
+
+/** Host der Adresse eines url-Eintrags, klein geschrieben; null, wenn es keine url ist oder der Host ungewöhnlich aussieht. */
+function claude_webfetch_host(array $eintrag): ?string
+{
+    if (($eintrag['kind'] ?? '') !== 'url' || !is_string($eintrag['url'] ?? null)) {
+        return null;
+    }
+    $host = parse_url($eintrag['url'], PHP_URL_HOST);
+    $host = is_string($host) ? strtolower($host) : '';
+    return preg_match('/^[a-z0-9.-]+$/D', $host) ? $host : null;
+}
+
+/**
+ * Befehlszeile für einen Lauf. Claude liest und schreibt nur im Arbeitsordner (ohne .claude, CLAUDE.md, .mcp.json),
+ * liest nie in /proc, /sys, /etc, /var und /root und darf WebFetch nur für den Host des Eintrags.
+ */
+function claude_befehl(string $prompt, ?string $sitzung, array $eintrag): array
+{
+    $host = claude_webfetch_host($eintrag);
+    $werkzeuge = array_values(array_filter(explode(',', CLAUDE_WERKZEUGE), fn($w) => $w !== 'WebFetch' || $host !== null));
+    $erlaubt = ['Read', 'Glob', 'Grep', 'Agent', 'Edit(./**)', 'Write(./**)', ...($host !== null ? ["WebFetch(domain:$host)"] : [])];
+    $verboten = ['Read(//proc/**)', 'Read(//sys/**)', 'Read(//etc/**)', 'Read(//var/**)', 'Read(//root/**)',
+        'Edit(./.claude/**)', 'Write(./.claude/**)', 'Edit(./CLAUDE.md)', 'Write(./CLAUDE.md)', 'Edit(./.mcp.json)', 'Write(./.mcp.json)'];
     $befehl = [getenv('CLAUDE_BIN') ?: 'claude', '-p', str_replace(chr(0), '', $prompt),
         '--output-format', 'json',
         '--model', CLAUDE_MODELL,
-        '--tools', CLAUDE_WERKZEUGE,
-        '--allowedTools', CLAUDE_WERKZEUGE,
-        '--append-system-prompt-file', __DIR__ . '/anweisungen.md'];
+        '--tools', implode(',', $werkzeuge),
+        '--allowedTools', implode(',', $erlaubt),
+        '--disallowedTools', implode(',', $verboten),
+        '--strict-mcp-config',
+        '--setting-sources', 'user',
+        '--append-system-prompt', anweisungen()];
     if ($sitzung !== null) {
         array_push($befehl, '--resume', $sitzung);
     }
@@ -103,6 +143,19 @@ function ergebnis_art(array $lauf): string
         return 'spaeter';
     }
     return 'fehler';
+}
+
+/** Löscht, was Claude im Arbeitsordner angelegt haben könnte und beim nächsten Lauf Einstellungen oder Befehle wäre. */
+function arbeitsordner_saeubern(string $ordner): void
+{
+    foreach (['.claude', 'CLAUDE.md', 'CLAUDE.local.md', '.mcp.json'] as $name) {
+        $pfad = "$ordner/$name";
+        if (is_link($pfad) || is_file($pfad)) {
+            @unlink($pfad);
+        } elseif (is_dir($pfad)) {
+            ordner_loeschen($pfad);
+        }
+    }
 }
 
 function beschaffen_prompt(array $eintrag, bool $mit_seite = false): string
@@ -320,7 +373,18 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
         }
     }
 
-    $lauf = $ausfuehren(claude_befehl(beschaffen_prompt($eintrag, $mit_seite), null), $ordner);
+    // Jeder Lauf: Ordner säubern, starten; ist der Eintrag inzwischen gelöscht, endet die Arbeit sofort
+    $los = function (string $prompt, ?string $sitzung) use ($ausfuehren, $eintrag, $ordner): array {
+        arbeitsordner_saeubern($ordner);
+        $lauf = $ausfuehren(claude_befehl($prompt, $sitzung, $eintrag), $ordner);
+        $lauf['verworfen'] = queue_eintrag($eintrag['file']) === null;
+        return $lauf;
+    };
+    $lauf = $los(beschaffen_prompt($eintrag, $mit_seite), null);
+    if ($lauf['verworfen']) {
+        ordner_loeschen($ordner);
+        return 'verworfen';
+    }
     $art = ergebnis_art($lauf);
     if ($art !== 'ok') {
         return lauf_ende($eintrag, $art, $lauf, $jetzt);
@@ -364,7 +428,11 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
         json_schreiben("$ordner/text.json", als_json_text($text));
         $bloecke = array_chunk($fehlend, BLOCK_GROESSE);
         json_schreiben("$ordner/woerter.json", $bloecke);
-        $lauf = $ausfuehren(claude_befehl(uebersetzen_prompt(count($bloecke), $maengel, $runde), $sitzung), $ordner);
+        $lauf = $los(uebersetzen_prompt(count($bloecke), $maengel, $runde), $sitzung);
+        if ($lauf['verworfen']) {
+            ordner_loeschen($ordner);
+            return 'verworfen';
+        }
         $art = ergebnis_art($lauf);
         if ($art !== 'ok') {
             return lauf_ende($eintrag, $art, $lauf, $jetzt);
@@ -416,7 +484,15 @@ function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $p
         if ($e === null) {
             return;
         }
-        if (!queue_status_setzen($e['file'], ['status' => 'arbeit', 'seit' => $jetzt, 'grund' => null, 'nicht_vor' => null])) {
+        // Ein Eintrag, der noch auf „arbeit“ steht und dafür zu alt ist, wurde mitten im Lauf abgebrochen
+        $haengt = ($e['status'] ?? '') === 'arbeit';
+        $versuche = (int) ($e['versuche'] ?? 0) + ($haengt ? 1 : 0);
+        if ($haengt && $versuche >= SPAETER_VERSUCHE) {
+            eintrag_fehler($e, 'Der Lauf brach dreimal ab.');
+            $protokoll("Ende {$e['file']}: fehler (Lauf brach dreimal ab)");
+            continue;
+        }
+        if (!queue_status_setzen($e['file'], ['status' => 'arbeit', 'seit' => $jetzt, 'grund' => null, 'nicht_vor' => null] + ($haengt ? ['versuche' => $versuche] : []))) {
             continue;
         }
         $z['anzahl']++;
