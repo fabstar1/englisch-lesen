@@ -7,6 +7,7 @@ $tmp = sys_get_temp_dir() . '/el-arbeiter-' . bin2hex(random_bytes(4));
 putenv("EL_DATEN=$tmp");
 require __DIR__ . '/../docs/api.php';
 require __DIR__ . '/../arbeiter/pruefung.php';
+require __DIR__ . '/../arbeiter/seite.php';
 require __DIR__ . '/../arbeiter/logik.php';
 
 $fehler = 0;
@@ -31,6 +32,12 @@ function attrappe(array $befehl, string $ordner): array
     return claude_ausfuehren($befehl, $ordner, 30);
 }
 
+/* Lader ohne Netz: die Tests sollen nie ins Internet gehen */
+function kein_netz(string $url): array
+{
+    return ['ok' => false, 'text' => '', 'grund' => 'Test ohne Netz'];
+}
+
 function neuer_eintrag(): string
 {
     static $n = 0;
@@ -50,7 +57,7 @@ function lauf(string $art, string $weiter = 'ok'): void
     global $JETZT, $protokoll;
     putenv("ATTRAPPE=$art");
     putenv("ATTRAPPE_WEITER=$weiter");
-    arbeiten('attrappe', fn() => $JETZT, GRUND, function (string $z) use (&$protokoll) { $protokoll[] = $z; });
+    arbeiten('attrappe', fn() => $JETZT, GRUND, function (string $z) use (&$protokoll) { $protokoll[] = $z; }, 'kein_netz');
 }
 
 function aufrufe(string $datei): int
@@ -87,7 +94,7 @@ $aufzeichnend = function (array $befehl, string $ordner) use (&$befehle): array 
     $befehle[] = $befehl;
     return attrappe($befehl, $ordner);
 };
-$art = eintrag_bearbeiten(queue_eintrag($e), $aufzeichnend, $JETZT, GRUND, fn() => null);
+$art = eintrag_bearbeiten(queue_eintrag($e), $aufzeichnend, $JETZT, GRUND, fn() => null, 'kein_netz');
 pruefe('Nachbesserung: fertig nach zwei Übersetzungsläufen', $art === 'ok' && index_eintrag('2026-12-04-the-cat') !== null);
 pruefe('Nachbesserung: 3 Aufrufe', count($befehle) === 3);
 $weiter_ok = true;
@@ -103,7 +110,7 @@ $e = neuer_eintrag();
 putenv('ATTRAPPE=ok');
 putenv('ATTRAPPE_WEITER=ok');
 $alle_grund = ['the' => ['de' => 'der, die, das'], 'cat' => ['de' => 'Katze'], 'sat' => ['de' => 'saß']];
-$art = eintrag_bearbeiten(queue_eintrag($e), 'attrappe', $JETZT, $alle_grund, fn() => null);
+$art = eintrag_bearbeiten(queue_eintrag($e), 'attrappe', $JETZT, $alle_grund, fn() => null, 'kein_netz');
 $roh = (string) @file_get_contents(daten() . '/texts/2026-12-04-the-cat.json');
 pruefe('Leere Übersetzungen: als Objekt {} gespeichert', $art === 'ok' && str_contains($roh, '"glosses":{}'));
 
@@ -131,7 +138,7 @@ $schemafehler = function (array $befehl, string $ordner) use (&$ohne_summary): a
     }
     return $r;
 };
-$art = eintrag_bearbeiten(queue_eintrag($e), $schemafehler, $JETZT, GRUND, fn() => null);
+$art = eintrag_bearbeiten(queue_eintrag($e), $schemafehler, $JETZT, GRUND, fn() => null, 'kein_netz');
 pruefe('Schemafehler: Wortliste trotzdem vorgegeben, danach fertig', $ohne_summary === [['cat', 'sat']] && $art === 'ok');
 
 // Zweimal nachgebessert, immer noch Lücken
@@ -204,7 +211,7 @@ $e = neuer_eintrag();
 lauf('ueberlastet');
 $q = queue_eintrag($e);
 pruefe('Überlastung: Eintrag wieder offen, versuche 1, nicht_vor gesetzt', !isset($q['status']) && $q['versuche'] === 1 && $q['nicht_vor'] === $J0 + LIMIT_PAUSE);
-pruefe('Überlastung: zählt nicht zur Tagesgrenze, keine Pause', zustand_lesen('2026-12-04')['anzahl'] === 0 && zustand_lesen('2026-12-04')['pause_bis'] === 0);
+pruefe('Überlastung: zählt nicht zur Tagesgrenze, kurze Pause', zustand_lesen('2026-12-04')['anzahl'] === 0 && zustand_lesen('2026-12-04')['pause_bis'] === $J0 + SPAETER_PAUSE);
 $JETZT = $J0 + LIMIT_PAUSE + 1;
 lauf('ueberlastet');
 pruefe('Überlastung: zweiter Versuch', queue_eintrag($e)['versuche'] === 2 && !isset(queue_eintrag($e)['status']));
@@ -219,7 +226,7 @@ alles_leeren();
 $e = neuer_eintrag();
 $tick = -1;
 $meldungen = [];
-arbeiten('attrappe', function () use (&$tick, $J0) { $tick++; return $J0 + $tick * LAUF_MAX; }, GRUND, function (string $z) use (&$meldungen) { $meldungen[] = $z; });
+arbeiten('attrappe', function () use (&$tick, $J0) { $tick++; return $J0 + $tick * LAUF_MAX; }, GRUND, function (string $z) use (&$meldungen) { $meldungen[] = $z; }, 'kein_netz');
 pruefe('Laufzeit: nach LAUF_MAX nichts Neues', !isset(queue_eintrag($e)['status']) && in_array('Laufzeit erreicht, Rest beim nächsten Lauf', $meldungen, true));
 
 // ergebnis_art
@@ -227,6 +234,8 @@ pruefe('ergebnis_art: Erfolg', ergebnis_art(['code' => 0, 'json' => ['is_error' 
 pruefe('ergebnis_art: Limit', ergebnis_art(['code' => 1, 'json' => ['is_error' => true, 'result' => 'usage limit reached'], 'fehlerausgabe' => '']) === 'limit');
 pruefe('ergebnis_art: Anmeldung', ergebnis_art(['code' => 1, 'json' => null, 'fehlerausgabe' => 'Invalid API key']) === 'anmeldung');
 pruefe('ergebnis_art: Überlastung', ergebnis_art(['code' => 1, 'json' => ['is_error' => true, 'result' => 'API Error: 529 overloaded'], 'fehlerausgabe' => '']) === 'spaeter');
+pruefe('ergebnis_art: „500 words“ ist keine Überlastung', ergebnis_art(['code' => 1, 'json' => ['is_error' => true, 'result' => 'Text has 500 words'], 'fehlerausgabe' => '']) === 'fehler');
+pruefe('ergebnis_art: Verbindungsfehler', ergebnis_art(['code' => 1, 'json' => ['is_error' => true, 'result' => 'API Error: Connection error.'], 'fehlerausgabe' => '']) === 'spaeter');
 pruefe('ergebnis_art: Zeitgrenze ist ein Fehler', ergebnis_art(['code' => -1, 'json' => null, 'fehlerausgabe' => "
 Zeitgrenze von 1800 Sekunden überschritten."]) === 'fehler');
 pruefe('kurz: Steuerzeichen werden Leerzeichen', kurz("a[31mb c") === 'a [31mb c');
@@ -241,8 +250,69 @@ $loeschend = function (array $befehl, string $ordner) use ($e): array {
     queue_loeschen($e);
     return $r;
 };
-$art = eintrag_bearbeiten(queue_eintrag($e), $loeschend, $JETZT, GRUND, fn() => null);
+$art = eintrag_bearbeiten(queue_eintrag($e), $loeschend, $JETZT, GRUND, fn() => null, 'kein_netz');
 pruefe('Gelöscht: Ergebnis verworfen', $art === 'verworfen' && index_lesen()['texts'] === []);
+
+// Seite vom Arbeiter geladen: seite.txt liegt schon in Lauf 1 im Arbeitsordner
+$lang = str_repeat('Lorem ipsum dolor sit amet. ', 30);
+$beobachter = function (?string &$gesehen, ?array &$befehl1): Closure {
+    return function (array $befehl, string $ordner) use (&$gesehen, &$befehl1): array {
+        static $n = 0;
+        $n++;
+        if ($n === 1) {
+            $gesehen = is_file("$ordner/seite.txt") ? (string) file_get_contents("$ordner/seite.txt") : null;
+            $befehl1 = $befehl;
+        }
+        return attrappe($befehl, $ordner);
+    };
+};
+alles_leeren();
+$e = neuer_eintrag();
+putenv('ATTRAPPE=ok');
+putenv('ATTRAPPE_WEITER=ok');
+$gesehen = 'unberührt';
+$befehl1 = null;
+$url_gefragt = null;
+$lader = function (string $url) use (&$url_gefragt, $lang): array {
+    $url_gefragt = $url;
+    return ['ok' => true, 'text' => $lang, 'grund' => ''];
+};
+$art = eintrag_bearbeiten(queue_eintrag($e), $beobachter($gesehen, $befehl1), $JETZT, GRUND, fn() => null, $lader);
+pruefe('Seite: Lauf 1 sieht seite.txt mit dem geladenen Text', $art === 'ok' && $gesehen === $lang);
+pruefe('Seite: Lader bekommt die Adresse des Eintrags', is_string($url_gefragt) && str_starts_with($url_gefragt, 'https://example.org/'));
+pruefe('Seite: Prompt von Lauf 1 nennt seite.txt', is_array($befehl1) && str_contains($befehl1[2], 'seite.txt'));
+
+alles_leeren();
+$e = neuer_eintrag();
+$gesehen = 'unberührt';
+$meldungen = [];
+$scheitert = fn(string $url): array => ['ok' => false, 'text' => '', 'grund' => 'Paywall'];
+$art = eintrag_bearbeiten(queue_eintrag($e), $beobachter($gesehen, $befehl1), $JETZT, GRUND, function (string $z) use (&$meldungen) { $meldungen[] = $z; }, $scheitert);
+pruefe('Seite nicht geladen: keine seite.txt, Lauf läuft trotzdem', $art === 'ok' && $gesehen === null);
+pruefe('Seite nicht geladen: Grund im Protokoll', in_array('  Seite nicht geladen: Paywall', $meldungen, true));
+pruefe('Seite nicht geladen: Prompt ohne seite.txt', is_array($befehl1) && !str_contains($befehl1[2], 'seite.txt'));
+
+alles_leeren();
+$e = neuer_eintrag();
+$gesehen = 'unberührt';
+$kurz = fn(string $url): array => ['ok' => true, 'text' => 'Zu kurz.', 'grund' => ''];
+$art = eintrag_bearbeiten(queue_eintrag($e), $beobachter($gesehen, $befehl1), $JETZT, GRUND, fn() => null, $kurz);
+pruefe('Seite unter 500 Zeichen: nicht abgelegt', $art === 'ok' && $gesehen === null);
+
+alles_leeren();
+$e = neuer_eintrag();
+$gesehen = 'unberührt';
+$wirft = function (string $url): array { throw new RuntimeException('Netz kaputt'); };
+$art = eintrag_bearbeiten(queue_eintrag($e), $beobachter($gesehen, $befehl1), $JETZT, GRUND, fn() => null, $wirft);
+pruefe('Lader wirft: Lauf läuft trotzdem', $art === 'ok' && $gesehen === null);
+
+alles_leeren();
+$datei = '20261204T120099-0099.json';
+json_schreiben(daten() . "/queue/$datei", ['v' => 1, 'kind' => 'text', 'addedAt' => '2026-12-04T11:00:00Z', 'title' => 'The Cat', 'body' => str_repeat('The cat sat. ', 10)]);
+$gefragt = false;
+$spaeh = function (string $url) use (&$gefragt): array { $gefragt = true; return ['ok' => false, 'text' => '', 'grund' => '']; };
+eintrag_bearbeiten(queue_eintrag($datei), 'attrappe', $JETZT, GRUND, fn() => null, $spaeh);
+pruefe('Texteintrag: Lader wird nicht gefragt', $gefragt === false);
 
 // Tagesgrenze
 alles_leeren();

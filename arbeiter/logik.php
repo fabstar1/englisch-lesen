@@ -17,10 +17,12 @@ const LIMIT_PAUSE = 1800;
 const GRENZE_STANDARD = 10;
 const ANMELDUNG_PAUSE = 6 * 3600;
 const SPAETER_VERSUCHE = 3;
-const LAUF_MAX = 3600;
+const LAUF_MAX = 2700;
+const SPAETER_PAUSE = 600;
+const SEITE_MIN_ZEICHEN = 500;
 const LIMIT_MUSTER = '/usage limit|limit reached|rate limit|5-hour limit|weekly limit|hit your limit/i';
 const ANMELDUNG_MUSTER = '/oauth|unauthori[sz]ed|\b401\b|invalid api key|\/login|not logged in|authentication/i';
-const SPAETER_MUSTER = '/overloaded|\b5\d\d\b|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up|network error/i';
+const SPAETER_MUSTER = '/overloaded|API Error:?\s*5\d\d\b|\b(?:status|HTTP)\s*:?\s*5\d\d\b|connection error|request timed out|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up|network error/i';
 const ANMELDUNG_TEXT = 'Die Anmeldung von Claude auf dem Server ist abgelaufen.';
 
 // ---------------------------------------------------------------- Claude
@@ -103,13 +105,16 @@ function ergebnis_art(array $lauf): string
     return 'fehler';
 }
 
-function beschaffen_prompt(array $eintrag): string
+function beschaffen_prompt(array $eintrag, bool $mit_seite = false): string
 {
     $zeilen = [
         'Neuer Eintrag aus der Warteschlange. Er steht in eintrag.json im Arbeitsordner.',
         'Schritt 1 der Anweisungen: Beschaffe und extrahiere den Text und schreibe text.json mit leerem glosses ({}). Übersetze noch keine Wörter, die Liste bekommst du danach.',
         'Lässt sich die Quelle nicht laden oder ist der Eintrag offensichtlich ein Versehen, schreibe stattdessen fehler.txt mit einem Satz Grund.',
     ];
+    if ($mit_seite) {
+        $zeilen[] = 'Der Arbeiter hat die Seite selbst geladen: Der Seitentext steht in seite.txt im Arbeitsordner.';
+    }
     if (($eintrag['translate'] ?? false) === true) {
         $zeilen[] = 'Der Eintrag verlangt, den deutschen Text zuerst ins Englische zu übertragen. Zielniveau: '
             . ($eintrag['targetLevel'] ?? 'B2') . '.';
@@ -287,9 +292,9 @@ function lauf_ende(array $eintrag, string $art, array $lauf, int $jetzt): string
 
 /**
  * Bearbeitet einen Eintrag, der schon auf „arbeit“ steht. Liefert 'ok', 'fehler', 'limit', 'anmeldung' oder 'verworfen'.
- * $ausfuehren hat die Signatur von claude_ausfuehren (Tests geben die Attrappe hinein).
+ * $ausfuehren hat die Signatur von claude_ausfuehren (Tests geben die Attrappe hinein), $laden die von seite_holen.
  */
-function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, array $grund, callable $protokoll): string
+function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, array $grund, callable $protokoll, $laden = 'seite_holen'): string
 {
     $ordner = daten() . '/arbeit/' . basename($eintrag['file'], '.json');
     ordner_loeschen($ordner);
@@ -298,7 +303,24 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
     json_schreiben("$ordner/eintrag.json", $roh);
     $heute = date('Y-m-d', $jetzt);
 
-    $lauf = $ausfuehren(claude_befehl(beschaffen_prompt($eintrag), null), $ordner);
+    $mit_seite = false;
+    if (($eintrag['kind'] ?? '') === 'url' && is_string($eintrag['url'] ?? null)) {
+        try {
+            $seite = $laden($eintrag['url']);
+        } catch (Throwable $t) {
+            $seite = ['ok' => false, 'text' => '', 'grund' => $t->getMessage()];
+        }
+        $text = (string) ($seite['text'] ?? '');
+        if (($seite['ok'] ?? false) === true && mb_strlen($text) >= SEITE_MIN_ZEICHEN) {
+            file_put_contents("$ordner/seite.txt", $text);
+            $mit_seite = true;
+        } else {
+            $grund_seite = ($seite['ok'] ?? false) === true ? 'zu wenig Text' : (string) ($seite['grund'] ?? 'unbekannt');
+            $protokoll('  Seite nicht geladen: ' . kurz($grund_seite, 100));
+        }
+    }
+
+    $lauf = $ausfuehren(claude_befehl(beschaffen_prompt($eintrag, $mit_seite), null), $ordner);
     $art = ergebnis_art($lauf);
     if ($art !== 'ok') {
         return lauf_ende($eintrag, $art, $lauf, $jetzt);
@@ -371,7 +393,7 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
 // ---------------------------------------------------------------- Hauptschleife
 
 /** Arbeitet Einträge ab, bis keiner offen ist, die Tagesgrenze oder Laufzeit erreicht ist oder Claude nicht kann. */
-function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $protokoll): void
+function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $protokoll, $laden = 'seite_holen'): void
 {
     arbeit_aufraeumen();
     $start = $uhr();
@@ -401,7 +423,7 @@ function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $p
         zustand_schreiben($z);
         $protokoll("Beginne {$e['file']} (" . ($e['kind'] === 'url' ? $e['url'] : 'Text') . ')');
         try {
-            $art = eintrag_bearbeiten($e, $ausfuehren, $jetzt, $grund, $protokoll);
+            $art = eintrag_bearbeiten($e, $ausfuehren, $jetzt, $grund, $protokoll, $laden);
         } catch (Throwable $t) {
             $art = eintrag_fehler($e, 'Interner Fehler: ' . $t->getMessage());
         }
@@ -414,9 +436,16 @@ function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $p
             if ($art !== 'anmeldung') {
                 $z['anzahl'] = max(0, $z['anzahl'] - 1);
             }
+            if ($art === 'limit' || $art === 'spaeter') {
+                $q = queue_eintrag($e['file']);
+                if ($q !== null && ($q['status'] ?? '') !== 'fehler') {
+                    queue_status_setzen($e['file'], ['nicht_vor' => $nach + LIMIT_PAUSE]);
+                }
+            }
             if ($art === 'limit') {
                 $z['pause_bis'] = $nach + LIMIT_PAUSE;
-                queue_status_setzen($e['file'], ['nicht_vor' => $nach + LIMIT_PAUSE]);
+            } elseif ($art === 'spaeter') {
+                $z['pause_bis'] = $nach + SPAETER_PAUSE;
             } elseif ($art === 'anmeldung') {
                 $z['pause_bis'] = $nach + ANMELDUNG_PAUSE;
             }
