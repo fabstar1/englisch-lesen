@@ -314,6 +314,10 @@ $spaeh = function (string $url) use (&$gefragt): array { $gefragt = true; return
 eintrag_bearbeiten(queue_eintrag($datei), 'attrappe', $JETZT, GRUND, fn() => null, $spaeh);
 pruefe('Texteintrag: Lader wird nicht gefragt', $gefragt === false);
 
+// Der Lader ist Pflicht: kein Test und kein Aufruf greift versehentlich ins Netz
+pruefe('arbeiten: Lader ist Pflichtparameter', !(new ReflectionFunction('arbeiten'))->getParameters()[4]->isOptional());
+pruefe('eintrag_bearbeiten: Lader ist Pflichtparameter', !(new ReflectionFunction('eintrag_bearbeiten'))->getParameters()[5]->isOptional());
+
 // Tagesgrenze
 alles_leeren();
 zustand_schreiben(['tag' => '2026-12-04', 'anzahl' => 0, 'grenze' => 1]);

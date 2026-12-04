@@ -294,7 +294,7 @@ function lauf_ende(array $eintrag, string $art, array $lauf, int $jetzt): string
  * Bearbeitet einen Eintrag, der schon auf „arbeit“ steht. Liefert 'ok', 'fehler', 'limit', 'anmeldung' oder 'verworfen'.
  * $ausfuehren hat die Signatur von claude_ausfuehren (Tests geben die Attrappe hinein), $laden die von seite_holen.
  */
-function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, array $grund, callable $protokoll, $laden = 'seite_holen'): string
+function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, array $grund, callable $protokoll, callable $laden): string
 {
     $ordner = daten() . '/arbeit/' . basename($eintrag['file'], '.json');
     ordner_loeschen($ordner);
@@ -393,7 +393,7 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
 // ---------------------------------------------------------------- Hauptschleife
 
 /** Arbeitet Einträge ab, bis keiner offen ist, die Tagesgrenze oder Laufzeit erreicht ist oder Claude nicht kann. */
-function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $protokoll, $laden = 'seite_holen'): void
+function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $protokoll, callable $laden): void
 {
     arbeit_aufraeumen();
     $start = $uhr();

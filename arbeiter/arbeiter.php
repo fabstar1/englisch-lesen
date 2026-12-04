@@ -93,4 +93,4 @@ if (!is_array($grund)) {
     protokoll('base-words.json fehlt neben api.php');
     exit(1);
 }
-arbeiten('claude_ausfuehren', 'time', $grund, 'protokoll');
+arbeiten('claude_ausfuehren', 'time', $grund, 'protokoll', 'seite_holen');
