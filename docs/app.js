@@ -1,8 +1,8 @@
 // Reader: Bibliothek, Leseansicht, Popup. Angemeldet wird an der PIN-Tür von stilno.de.
-import { segment } from "./tokenizer.js?v=acb98534";
-import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=acb98534";
-import { openAddSheet } from "./add.js?v=acb98534";
-import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=acb98534";
+import { segment } from "./tokenizer.js?v=6f63b191";
+import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=6f63b191";
+import { openAddSheet } from "./add.js?v=6f63b191";
+import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=6f63b191";
 
 const bar = document.getElementById("bar");
 const pfad = document.getElementById("pfad");
@@ -325,6 +325,13 @@ function renderQueued(file) {
   restoreScroll(`q/${file}`);
 }
 
+/** Schild eines Eintrags: Status des Arbeiters, sonst was noch geschieht. */
+function wartetSchild(e, sonst) {
+  if (e.status === "arbeit") return el("span", { class: "badge wartet", text: "wird übersetzt …" });
+  if (e.status === "fehler") return el("span", { class: "badge fehler", text: `fehlgeschlagen: ${e.grund || "ohne Angabe"}` });
+  return el("span", { class: "badge wartet", text: e.translate ? `wird ins Englische übersetzt, ${e.targetLevel || "B2"}` : sonst });
+}
+
 /** Karten für die Warteschlange unterhalb der fertigen Texte. */
 function queueCards() {
   if (!state.queue.length) return [];
@@ -334,7 +341,7 @@ function queueCards() {
       return el("a", { class: "card wartend", href: `#/q/${e.file}` }, [
         el("h2", { text: titel }),
         el("div", { class: "meta" }, [
-          el("span", { class: "badge wartet", text: e.translate ? `wird ins Englische übersetzt, ${e.targetLevel || "B2"}` : "noch nicht übersetzt" }),
+          wartetSchild(e, "noch nicht übersetzt"),
           el("span", { text: formatDate(e.addedAt.slice(0, 10)) }),
         ]),
         el("p", { text: e.body.replace(/\s+/g, " ").slice(0, 140) + (e.body.length > 140 ? "…" : "") }),
@@ -344,7 +351,7 @@ function queueCards() {
     return el("div", { class: "card wartend" }, [
       el("h2", { text: domainOf(e.url) }),
       el("div", { class: "meta" }, [
-        el("span", { class: "badge wartet", text: e.translate ? `wird ins Englische übersetzt, ${e.targetLevel || "B2"}` : "wartet auf Verarbeitung" }),
+        wartetSchild(e, "wartet auf Verarbeitung"),
         el("span", { text: formatDate(e.addedAt.slice(0, 10)) }),
       ]),
       el("p", { class: "url", text: e.url }),
