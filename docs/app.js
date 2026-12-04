@@ -1,10 +1,11 @@
 // Reader: Bibliothek, Leseansicht, Popup. Angemeldet wird an der PIN-Tür von stilno.de.
-import { segment } from "./tokenizer.js?v=e4958130";
-import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=e4958130";
-import { openAddSheet } from "./add.js?v=e4958130";
-import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=e4958130";
+import { segment } from "./tokenizer.js?v=acb98534";
+import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=acb98534";
+import { openAddSheet } from "./add.js?v=acb98534";
+import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=acb98534";
 
 const bar = document.getElementById("bar");
+const pfad = document.getElementById("pfad");
 const main = document.getElementById("main");
 const popup = document.getElementById("popup");
 
@@ -101,7 +102,18 @@ function changeFontSize(delta) {
 
 // ---------- Kopfzeile ----------
 
+/** Brotkrumen „stilno › Englisch lesen › <Titel>“ wie in den anderen Projekten auf stilno.de. */
+function renderPfad() {
+  pfad.hidden = !state.bereit;
+  const teile = [el("a", { href: "/", text: "stilno" }), " › "];
+  if (state.current) teile.push(el("a", { href: "#/", text: "Englisch lesen" }), " › ", state.current.title);
+  else teile.push("Englisch lesen");
+  pfad.replaceChildren(el("span", { class: "pfad-zeile" }, teile));
+  pfad.classList.toggle("library", !state.current);
+}
+
 function renderBar() {
+  renderPfad();
   bar.replaceChildren();
   if (!state.bereit) return;
   const themeBtn = el("button", {

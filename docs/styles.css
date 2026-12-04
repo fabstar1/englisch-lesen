@@ -111,6 +111,19 @@ body {
 .bar .a-minus { font-size: 14px; }
 .bar .a-plus { font-size: 20px; }
 
+/* Brotkrumen „stilno › Englisch lesen › …“, so breit wie der Inhalt darunter */
+.pfad {
+  max-width: 65ch;
+  margin: 0 auto;
+  padding: 12px max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  font-size: var(--font-size);
+  line-height: 1.4;
+}
+.pfad.library { max-width: 46rem; }
+.pfad-zeile { font-family: var(--sans); font-size: 14px; color: var(--muted); }
+.pfad a { color: inherit; text-decoration: none; }
+.pfad a:hover { color: var(--accent); }
+
 /* Inhalt */
 .view {
   max-width: 65ch;
