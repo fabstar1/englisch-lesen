@@ -148,6 +148,39 @@
       },
       "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
                     "schluessel": ["the", "toy"] }
+    },
+    {
+      "name": "Titel nur aus geschütztem Leerzeichen",
+      "text": {
+        "id": "2026-12-04-nbsp", "title": "\u00A0", "author": "", "source": "", "addedAt": "2026-12-04", "level": "A2", "summary": "S",
+        "paragraphs": [{ "type": "p", "text": "The toy." }],
+        "glosses": { "toy": { "de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": "" } }
+      },
+      "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
+                    "schluessel": ["the", "toy"] }
+    },
+    {
+      "name": "Wendung über U+FEFF",
+      "text": {
+        "id": "2026-12-04-bom", "title": "T", "author": "", "source": "", "addedAt": "2026-12-04", "level": "A2", "summary": "S",
+        "paragraphs": [{ "type": "p", "text": "The toy\uFEFFthe toy." }],
+        "glosses": {
+          "toy": { "de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": "" },
+          "toy the": { "de": "x", "base": "", "pos": "Wendung", "note": "" }
+        }
+      },
+      "erwartet": { "schemaFehler": false, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 4,
+                    "schluessel": ["the", "toy"] }
+    },
+    {
+      "name": "Id mit Zeilenumbruch am Ende",
+      "text": {
+        "id": "2026-12-04-x\n", "title": "T", "author": "", "source": "", "addedAt": "2026-12-04", "level": "A2", "summary": "S",
+        "paragraphs": [{ "type": "p", "text": "The toy." }],
+        "glosses": { "toy": { "de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": "" } }
+      },
+      "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
+                    "schluessel": ["the", "toy"] }
     }
   ]
 }

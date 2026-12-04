@@ -32,6 +32,17 @@ foreach ($f['faelle'] as $fall) {
     }
 }
 
+// Regex-Fehler (z. B. JIT-Stapelgrenze bei absurd langem Token) dürfen nicht still als "0 Wörter" durchgehen
+$t = $f['faelle'][0]['text'];
+$t['paragraphs'] = [['type' => 'p', 'text' => str_repeat('zz-', 50000) . 'zz']];
+$t['glosses'] = [];
+try {
+    $r = pr_pruefen($t, $f['grundwoerter']);
+    pruefe('Absurd langes Token: Fehler oder 1 Wort, nie still 0 Wörter', $r['woerter'] === 1);
+} catch (RuntimeException $e) {
+    pruefe('Absurd langes Token wirft RuntimeException', true);
+}
+
 // Nur in PHP: Steuerzeichen in einzeiligen Feldern
 $t = $f['faelle'][0]['text'];
 pruefe('Sauberer Text hat keine Steuerzeichen-Fehler', pr_steuerzeichen_fehler($t) === []);

@@ -9,23 +9,33 @@ const PR_NIVEAUS = ['A2', 'B1', 'B2', 'C1', 'C2'];
 const PR_ABSATZTYPEN = ['h2', 'p', 'quote'];
 const PR_WORTARTEN = ['Substantiv', 'Verb', 'Adjektiv', 'Adverb', 'Pronomen', 'Präposition', 'Konjunktion',
     'Artikel', 'Zahlwort', 'Interjektion', 'Eigenname', 'Phrasal Verb', 'Wendung', 'Abkürzung'];
-const PR_ID_RE = '/^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,44}$/';
-const PR_DATUM_RE = '/^\d{4}-\d{2}-\d{2}$/';
+const PR_ID_RE = '/^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,44}$/D';
+const PR_DATUM_RE = '/^\d{4}-\d{2}-\d{2}$/D';
 /* Ein Wort: Buchstaben/Ziffern, innen mit Apostroph (' U+2019 U+2018) oder Bindestrich (- U+2010 U+2011) */
 const PR_WORT_RE = '/[\p{L}\p{N}]+(?:[\'\x{2019}\x{2018}\-\x{2010}\x{2011}][\p{L}\p{N}]+)*/u';
 const PR_WENDUNG_MAX = 4;
+/* Leerraum wie \s und String.prototype.trim in JavaScript (PHP-trim und PCRE-\s weichen ab) */
+const PR_LEER = '\t\n\x0B\f\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}';
+
+/** Wie String.prototype.trim. */
+function pr_trim(string $s): string
+{
+    return (string) preg_replace('/^[' . PR_LEER . ']+|[' . PR_LEER . ']+\z/u', '', $s);
+}
 
 /** Wie normalizeKey: Kleinschreibung, gerade Apostrophe, einfacher Bindestrich. */
 function pr_schluessel(string $s): string
 {
-    return str_replace(["\u{2019}", "\u{2018}", "\u{2010}", "\u{2011}"], ["'", "'", '-', '-'], mb_strtolower($s));
+    return str_replace(["\u{2019}", "\u{2018}", "\u{2010}", "\u{2011}"], ["'", "'", '-', '-'], mb_strtolower($s, 'UTF-8'));
 }
 
 /** Tokens eines Absatzes: ['wort' => bool, 'key' => string, 'leer_davor' => bool].
     Ein Token ohne Buchstaben (Zahl) ist kein Wort und trennt Wendungen. */
 function pr_tokens(string $text): array
 {
-    preg_match_all(PR_WORT_RE, $text, $m, PREG_OFFSET_CAPTURE);
+    if (preg_match_all(PR_WORT_RE, $text, $m, PREG_OFFSET_CAPTURE) === false) {
+        throw new RuntimeException('Wortzerlegung fehlgeschlagen: ' . preg_last_error_msg());
+    }
     $teile = [];
     $ende = 0;
     foreach ($m[0] as [$token, $anfang]) {
@@ -33,7 +43,7 @@ function pr_tokens(string $text): array
         $teile[] = [
             'wort' => (bool) preg_match('/\p{L}/u', $token),
             'key' => pr_schluessel($token),
-            'leer_davor' => $dazwischen !== '' && (bool) preg_match('/^\s+$/u', $dazwischen),
+            'leer_davor' => $dazwischen !== '' && (bool) preg_match('/^[' . PR_LEER . ']+$/Du', $dazwischen),
         ];
         $ende = $anfang + strlen($token);
     }
@@ -108,7 +118,7 @@ function pr_eintrag_fehler(string $key, mixed $wert): array
     if ($key !== pr_schluessel($key)) {
         $f[] = 'Schlüssel nicht normalisiert (Kleinschreibung, gerader Apostroph)';
     }
-    if ($key !== trim($key) || preg_match('/\s{2,}/u', $key)) {
+    if ($key !== pr_trim($key) || preg_match('/[' . PR_LEER . ']{2,}/u', $key)) {
         $f[] = 'Schlüssel mit überflüssigem Leerraum';
     }
     if (count(explode(' ', $key)) > PR_WENDUNG_MAX) {
@@ -117,7 +127,7 @@ function pr_eintrag_fehler(string $key, mixed $wert): array
     if (!pr_ist_objekt($wert) || $wert === []) {
         return [...$f, 'Eintrag ist kein Objekt'];
     }
-    if (!is_string($wert['de'] ?? null) || trim($wert['de']) === '') {
+    if (!is_string($wert['de'] ?? null) || pr_trim($wert['de']) === '') {
         $f[] = 'de fehlt oder leer';
     }
     foreach (['base', 'pos', 'note'] as $feld) {
@@ -141,7 +151,7 @@ function pr_schema_fehler(mixed $text): array
     if (!is_string($text['id'] ?? null) || !preg_match(PR_ID_RE, $text['id'])) {
         $f[] = 'id fehlt oder hat nicht die Form JJJJ-MM-TT-slug';
     }
-    if (!is_string($text['title'] ?? null) || trim($text['title']) === '') {
+    if (!is_string($text['title'] ?? null) || pr_trim($text['title']) === '') {
         $f[] = 'title fehlt';
     }
     foreach (['author', 'source'] as $feld) {
@@ -155,7 +165,7 @@ function pr_schema_fehler(mixed $text): array
     if (!in_array($text['level'] ?? null, PR_NIVEAUS, true)) {
         $f[] = 'level muss eins von ' . implode(', ', PR_NIVEAUS) . ' sein';
     }
-    if (!is_string($text['summary'] ?? null) || trim($text['summary']) === '') {
+    if (!is_string($text['summary'] ?? null) || pr_trim($text['summary']) === '') {
         $f[] = 'summary fehlt';
     }
     $p = $text['paragraphs'] ?? null;
@@ -171,7 +181,7 @@ function pr_schema_fehler(mixed $text): array
             if (!in_array($a['type'] ?? null, PR_ABSATZTYPEN, true)) {
                 $f[] = "Absatz $nr: type muss h2, p oder quote sein";
             }
-            if (!is_string($a['text'] ?? null) || trim($a['text']) === '') {
+            if (!is_string($a['text'] ?? null) || pr_trim($a['text']) === '') {
                 $f[] = "Absatz $nr: text fehlt";
             } elseif (preg_match('/[\r\n]/', $a['text'])) {
                 $f[] = "Absatz $nr: text enthält Zeilenumbrüche";
@@ -251,6 +261,6 @@ function pr_index_eintrag(array $text, int $woerter): array
     return [
         'id' => $text['id'], 'title' => $text['title'], 'author' => $text['author'], 'source' => $text['source'],
         'addedAt' => $text['addedAt'], 'level' => $text['level'], 'summary' => $text['summary'],
-        'wordCount' => $woerter, 'translatedFrom' => (string) ($text['translatedFrom'] ?? ''),
+        'wordCount' => $woerter, 'translatedFrom' => is_string($text['translatedFrom'] ?? null) ? $text['translatedFrom'] : '',
     ];
 }
