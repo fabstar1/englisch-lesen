@@ -21,7 +21,8 @@ WEB=/home/stilno/htdocs/www.stilno.de/englisch-lesen
 DATEN=/home/stilno/daten/englisch-lesen
 STATE=/var/lib/englisch-lesen-arbeiter
 ETC=/etc/englisch-lesen-arbeiter
-WERKZEUGE=$(grep -oP "CLAUDE_WERKZEUGE = '\K[^']+" $KI/logik.php)
+WERKZEUGE=$(sed -n "s/^const CLAUDE_WERKZEUGE = '\([^']*\)'.*/\1/p" $KI/logik.php)
+[ -n "$WERKZEUGE" ] || { echo "CLAUDE_WERKZEUGE nicht in $KI/logik.php gefunden. Abbruch."; exit 1; }
 
 schritt(){ printf '\n== %s\n' "$1"; }
 
