@@ -4,7 +4,7 @@ Englische Texte lesen und jedes Wort antippen: Ein Popup zeigt die deutsche Übe
 
 **Adresse:** https://www.stilno.de/englisch-lesen/ (auch `stilno.de/englisch-lesen`). Die Seite liegt auf dem eigenen Server (GEX44, CloudPanel) hinter der PIN-Tür von stilno.de: Wer dort angemeldet ist, sieht die Bibliothek. Ein eigenes Passwort oder eine Verschlüsselung gibt es nicht mehr (bis 2026-12-03 lief die Seite verschlüsselt auf GitHub Pages).
 
-Texte kommen auf zwei Wegen hinein: unterwegs per **+** auf der Seite selbst, oder am Rechner in Claude Code mit `/add-text`. Übersetzt wird immer in Claude Code, das kostet nichts über dein Abo hinaus.
+Texte kommen auf zwei Wegen hinein: unterwegs per **+** auf der Seite selbst, oder am Rechner in Claude Code mit `/add-text`. Was per **+** kommt, übersetzt ein Arbeiter auf dem Server von selbst (Claude Code mit deinem Abo, Opus), meist innerhalb weniger Minuten.
 
 ## Aufbau
 
@@ -12,6 +12,7 @@ Texte kommen auf zwei Wegen hinein: unterwegs per **+** auf der Seite selbst, od
 - `docs/api.php` die Schnittstelle zum Server: Bibliothek, Texte, Warteschlange, Löschen. Dieselbe Datei bedienen die Werkzeuge über SSH.
 - **Die Texte liegen nur auf dem Server**, in `/home/stilno/daten/englisch-lesen/` (außerhalb des Webspaces, ein Deploy berührt sie nie): `texts/<id>.json`, `index.json` (Bibliothek), `queue/` (Einträge vom Handy).
 - `library/` (nicht im Repo) ist die Arbeitskopie in Claude Code: Hier entsteht ein Text, bevor `publish` ihn hochlädt.
+- `arbeiter/` der Arbeiter für die Warteschlange (PHP, auf dem Server in `/home/stilno/englisch-lesen-ki/`, nicht öffentlich). `npm run deploy` lädt ihn mit hoch.
 - `tools/` Skripte, `tests/` Tests, `.claude/skills/add-text/` der Skill, `planning/` alte Spezifikationen (beschreiben noch die GitHub-Fassung).
 
 ## Voraussetzungen am Rechner
@@ -22,7 +23,7 @@ Node 22 oder neuer und SSH-Zugang zum Server als `fab` (Host-Alias `server`, sie
 
 ### Unterwegs, auf dem Handy
 
-In der Bibliothek oben auf **+** tippen. Dort entweder einen Link einfügen oder einen kopierten Text. Der Eintrag landet in der Warteschlange auf dem Server. Ein eingefügter Text ist sofort lesbar, nur ohne die textspezifischen Übersetzungen.
+In der Bibliothek oben auf **+** tippen. Dort entweder einen Link einfügen oder einen kopierten Text. Der Eintrag landet in der Warteschlange auf dem Server, und der Arbeiter übersetzt ihn (siehe „Arbeiter auf dem Server“). Bis dahin ist ein eingefügter Text schon lesbar, nur ohne die textspezifischen Übersetzungen.
 
 **Deutsche Artikel auf Englisch lesen:** Haken bei **Quelle ist deutsch, ins Englische übersetzen** setzen und ein Niveau von A2 bis C1 wählen (Voreinstellung B2). Der Artikel wird zuerst ins Englische übertragen und dann Wort für Wort verglost. In der Bibliothek steht dann „aus dem Deutschen“.
 
@@ -38,6 +39,31 @@ Von Hand:
     npm run queue list                 Warteschlange ansehen
     npm run queue clear <datei>        einen Eintrag entfernen (oder --all)
     npm run publish <id>               Text aus library/ prüfen und hochladen (ersetzt einen gleichnamigen)
+
+### Arbeiter auf dem Server
+
+Ein systemd-Timer startet alle 2 Minuten `arbeiter/arbeiter.php` als `stilno`. Er nimmt den ältesten Eintrag und lädt die Seite selbst herunter (`arbeiter/seite.php`, nur öffentliche Adressen). Claude Code bekommt den Klartext als `seite.txt`; nur wenn der Download scheitert oder der Artikel darin fehlt, lädt Claude die Seite per WebFetch. Danach übersetzt Claude die Wortliste. Der Arbeiter prüft das Ergebnis wie `tools/validate.mjs` (PHP-Fassung in `arbeiter/pruefung.php`, gleich gehalten durch `tests/faelle/pruefung.json`) und legt den Text in die Bibliothek. Claude hat dabei nur WebFetch, Datei-Werkzeuge im Arbeitsordner und Unteragenten, kein Bash. Ein Lauf nimmt nach 45 Minuten keinen neuen Eintrag mehr an, der Rest folgt im nächsten Lauf.
+
+In der Bibliothek zeigt ein Eintrag „wird übersetzt …“ oder „fehlgeschlagen: <Grund>“ (Paywall, tote Seite, Prüfung nach zwei Nachbesserungen nicht bestanden). Einen fehlgeschlagenen Eintrag löschen und neu einfügen oder mit `/add-text` am Rechner bearbeiten. Höchstens 10 Texte pro Tag.
+
+Pausen, wenn etwas nicht geht:
+
+- **Nutzungslimit:** Der ganze Arbeiter pausiert 30 Minuten. Der Eintrag bleibt in der Warteschlange und zählt nicht zur Tagesgrenze.
+- **Anmeldung abgelaufen:** Der Eintrag zeigt „fehlgeschlagen: Die Anmeldung von Claude auf dem Server ist abgelaufen.“, der Arbeiter pausiert 6 Stunden. Nach dem Erneuern des Tokens hebt `--weiter` die Pause sofort auf.
+- **Überlastung oder Netzfehler bei Anthropic:** Der Arbeiter pausiert 10 Minuten, der Eintrag wird nach 30 Minuten erneut versucht. Nach 3 Fehlversuchen zeigt er „fehlgeschlagen: Claude war dreimal nicht erreichbar …“.
+
+Auf dem Server (als `fab`):
+
+    sudo journalctl -u englisch-lesen-arbeiter.service -n 50        # letzte Läufe
+    sudo systemctl start englisch-lesen-arbeiter.service            # sofort laufen lassen
+    sudo -u stilno env EL_DATEN=/home/stilno/daten/englisch-lesen EL_API=/home/stilno/htdocs/www.stilno.de/englisch-lesen/api.php \
+      php8.5 /home/stilno/englisch-lesen-ki/arbeiter.php --status   # Zähler, Grenze, Pause, Warteschlange
+    # ebenso mit --grenze <n> (0 pausiert)
+    # ebenso mit --weiter       # Pause aufheben, z. B. nach neuem Token
+
+`--status` zeigt Zähler, Grenze, Pause, den laufenden Lauf und die Warteschlange mit Zustand und „wartet bis“.
+
+Eingerichtet wird der Dienst einmal mit `ssh -t server sudo bash /home/stilno/englisch-lesen-ki/einrichten.sh` (nach dem ersten `npm run deploy`). Beschreibung und Token: `GEX44-Server/services/englisch-lesen-arbeiter.md`.
 
 ### Lesetexte aus den Lernspielen
 
@@ -64,7 +90,7 @@ Auf jeder Karte in der Bibliothek steht unten **Löschen**. Der erste Tipp fragt
 ## Website ändern
 
     npm test              Node-Tests
-    npm run test:php      Tests für api.php (PHP am Rechner, ohne mbstring PHP 8.5 in Docker)
+    npm run test:php      PHP-Tests (api.php, Prüfung, Arbeiter mit Claude-Attrappe; PHP am Rechner, ohne mbstring PHP 8.5 in Docker)
     npm run deploy        stempelt und lädt docs/ hoch (der Ordner wird als Ganzes ausgetauscht)
 
 Danach im Browser prüfen. `node tools/screenshot.mjs` macht Bilder auf Handy, Tablet und Desktop, hell und dunkel, und meldet JavaScript-Fehler. Es meldet sich mit einer Testsitzung der PIN-Tür an (`tor.php test-sitzung`, 10 Minuten gültig); die PIN wird dafür nie gebraucht oder verändert.
