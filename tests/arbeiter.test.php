@@ -82,8 +82,20 @@ $e = neuer_eintrag();
 putenv('ATTRAPPE=ok');
 putenv('ATTRAPPE_WEITER=halb');
 $ordner = daten() . '/arbeit/' . basename($e, '.json');
-$art = eintrag_bearbeiten(queue_eintrag($e), 'attrappe', $JETZT, GRUND, fn() => null);
+$befehle = [];
+$aufzeichnend = function (array $befehl, string $ordner) use (&$befehle): array {
+    $befehle[] = $befehl;
+    return attrappe($befehl, $ordner);
+};
+$art = eintrag_bearbeiten(queue_eintrag($e), $aufzeichnend, $JETZT, GRUND, fn() => null);
 pruefe('Nachbesserung: fertig nach zwei Übersetzungsläufen', $art === 'ok' && index_eintrag('2026-12-04-the-cat') !== null);
+pruefe('Nachbesserung: 3 Aufrufe', count($befehle) === 3);
+$weiter_ok = true;
+foreach (array_slice($befehle, 1) as $b) {
+    $i = array_search('--resume', $b, true);
+    $weiter_ok = $weiter_ok && $i !== false && ($b[$i + 1] ?? '') === 's-1';
+}
+pruefe('Folgeaufrufe setzen die Sitzung fort (--resume s-1), der erste nicht', $weiter_ok && !in_array('--resume', $befehle[0], true));
 
 // Alle Wörter sind Grundwörter: leere Übersetzungen müssen als {} gespeichert werden, nicht als []
 alles_leeren();
@@ -94,6 +106,33 @@ $alle_grund = ['the' => ['de' => 'der, die, das'], 'cat' => ['de' => 'Katze'], '
 $art = eintrag_bearbeiten(queue_eintrag($e), 'attrappe', $JETZT, $alle_grund, fn() => null);
 $roh = (string) @file_get_contents(daten() . '/texts/2026-12-04-the-cat.json');
 pruefe('Leere Übersetzungen: als Objekt {} gespeichert', $art === 'ok' && str_contains($roh, '"glosses":{}'));
+
+// Schemafehler nach Lauf 1: die Wortliste wird trotzdem vorgegeben
+alles_leeren();
+$e = neuer_eintrag();
+putenv('ATTRAPPE=ok');
+putenv('ATTRAPPE_WEITER=ok');
+$ohne_summary = null;
+$schemafehler = function (array $befehl, string $ordner) use (&$ohne_summary): array {
+    static $n = 0;
+    $n++;
+    if ($n === 2) {
+        $ohne_summary = json_decode((string) file_get_contents("$ordner/woerter.json"), true);
+    }
+    $r = attrappe($befehl, $ordner);
+    if ($n === 1) {
+        $t = json_lesen("$ordner/text.json");
+        $t['summary'] = '';
+        file_put_contents("$ordner/text.json", json_encode($t));
+    } elseif ($n === 2) {
+        $t = json_lesen("$ordner/text.json");
+        $t['summary'] = 'Eine Katze sitzt.';
+        file_put_contents("$ordner/text.json", json_encode($t));
+    }
+    return $r;
+};
+$art = eintrag_bearbeiten(queue_eintrag($e), $schemafehler, $JETZT, GRUND, fn() => null);
+pruefe('Schemafehler: Wortliste trotzdem vorgegeben, danach fertig', $ohne_summary === [['cat', 'sat']] && $art === 'ok');
 
 // Zweimal nachgebessert, immer noch Lücken
 alles_leeren();
@@ -115,7 +154,7 @@ pruefe('Paywall: Grund aus fehler.txt', $q['status'] === 'fehler' && $q['grund']
 alles_leeren();
 $e = neuer_eintrag();
 lauf('leer');
-pruefe('Kein Text: fehlgeschlagen', queue_eintrag($e)['status'] === 'fehler');
+pruefe('Kein Text: fehlgeschlagen mit Grund', queue_eintrag($e)['status'] === 'fehler' && queue_eintrag($e)['grund'] === 'Claude hat keinen Text geschrieben.');
 
 // Nutzungslimit: Eintrag wieder offen, aber erst in 30 Minuten; der nächste wird nicht angefangen
 alles_leeren();
@@ -131,6 +170,66 @@ alles_leeren();
 $e = neuer_eintrag();
 lauf('anmeldung');
 pruefe('Anmeldung: fehlgeschlagen mit Hinweis', queue_eintrag($e)['grund'] === ANMELDUNG_TEXT);
+
+// Nach dem Limit pausiert der ganze Arbeiter: der nächste Lauf nimmt nichts, ein Versuch zählt nicht
+$J0 = $JETZT;
+alles_leeren();
+$e = neuer_eintrag();
+$e2 = neuer_eintrag();
+lauf('limit');
+$JETZT = $J0 + 120;
+lauf('ok');
+$z = zustand_lesen('2026-12-04');
+pruefe('Limit-Pause: zweiter Lauf lässt alles liegen', !isset(queue_eintrag($e2)['status']) && aufrufe($e2) === 0 && queue_eintrag($e) !== null);
+pruefe('Limit-Pause: Zähler 0, pause_bis gesetzt', $z['anzahl'] === 0 && $z['pause_bis'] === $J0 + LIMIT_PAUSE);
+$JETZT = $J0 + LIMIT_PAUSE + 1;
+lauf('ok');
+pruefe('Limit-Pause: nach Ablauf wird wieder gearbeitet', queue_eintrag($e) === null && queue_eintrag($e2) === null && index_eintrag('2026-12-04-the-cat-2') !== null);
+$JETZT = $J0;
+
+// Abgelaufene Anmeldung: nur ein Eintrag zeigt die Meldung, dann sechs Stunden Pause
+alles_leeren();
+$e = neuer_eintrag();
+$e2 = neuer_eintrag();
+lauf('anmeldung');
+$JETZT = $J0 + 120;
+lauf('anmeldung');
+pruefe('Anmeldung-Pause: nur der erste Eintrag fehlgeschlagen', queue_eintrag($e)['status'] === 'fehler' && !isset(queue_eintrag($e2)['status']) && aufrufe($e2) === 0);
+pruefe('Anmeldung-Pause: pause_bis sechs Stunden', zustand_lesen('2026-12-04')['pause_bis'] === $J0 + ANMELDUNG_PAUSE);
+$JETZT = $J0;
+
+// Überlastung: dreimal versuchen, dann fehlgeschlagen; zählt nicht zur Tagesgrenze, keine globale Pause
+alles_leeren();
+$e = neuer_eintrag();
+lauf('ueberlastet');
+$q = queue_eintrag($e);
+pruefe('Überlastung: Eintrag wieder offen, versuche 1, nicht_vor gesetzt', !isset($q['status']) && $q['versuche'] === 1 && $q['nicht_vor'] === $J0 + LIMIT_PAUSE);
+pruefe('Überlastung: zählt nicht zur Tagesgrenze, keine Pause', zustand_lesen('2026-12-04')['anzahl'] === 0 && zustand_lesen('2026-12-04')['pause_bis'] === 0);
+$JETZT = $J0 + LIMIT_PAUSE + 1;
+lauf('ueberlastet');
+pruefe('Überlastung: zweiter Versuch', queue_eintrag($e)['versuche'] === 2 && !isset(queue_eintrag($e)['status']));
+$JETZT = $J0 + 2 * LIMIT_PAUSE + 2;
+lauf('ueberlastet');
+$q = queue_eintrag($e);
+pruefe('Überlastung: nach dem dritten Versuch fehlgeschlagen', $q['status'] === 'fehler' && str_starts_with($q['grund'], 'Claude war dreimal'));
+$JETZT = $J0;
+
+// Laufzeitgrenze: nach einer Stunde keine neuen Einträge
+alles_leeren();
+$e = neuer_eintrag();
+$tick = -1;
+$meldungen = [];
+arbeiten('attrappe', function () use (&$tick, $J0) { $tick++; return $J0 + $tick * LAUF_MAX; }, GRUND, function (string $z) use (&$meldungen) { $meldungen[] = $z; });
+pruefe('Laufzeit: nach LAUF_MAX nichts Neues', !isset(queue_eintrag($e)['status']) && in_array('Laufzeit erreicht, Rest beim nächsten Lauf', $meldungen, true));
+
+// ergebnis_art
+pruefe('ergebnis_art: Erfolg', ergebnis_art(['code' => 0, 'json' => ['is_error' => false, 'result' => 'x'], 'fehlerausgabe' => '']) === 'ok');
+pruefe('ergebnis_art: Limit', ergebnis_art(['code' => 1, 'json' => ['is_error' => true, 'result' => 'usage limit reached'], 'fehlerausgabe' => '']) === 'limit');
+pruefe('ergebnis_art: Anmeldung', ergebnis_art(['code' => 1, 'json' => null, 'fehlerausgabe' => 'Invalid API key']) === 'anmeldung');
+pruefe('ergebnis_art: Überlastung', ergebnis_art(['code' => 1, 'json' => ['is_error' => true, 'result' => 'API Error: 529 overloaded'], 'fehlerausgabe' => '']) === 'spaeter');
+pruefe('ergebnis_art: Zeitgrenze ist ein Fehler', ergebnis_art(['code' => -1, 'json' => null, 'fehlerausgabe' => "
+Zeitgrenze von 1800 Sekunden überschritten."]) === 'fehler');
+pruefe('kurz: Steuerzeichen werden Leerzeichen', kurz("a[31mb c") === 'a [31mb c');
 
 // Eintrag während des Laufs gelöscht
 alles_leeren();

@@ -8,6 +8,7 @@ declare(strict_types=1);
      leer        schreibt nichts
      limit       meldet das Nutzungslimit
      anmeldung   bricht mit abgelaufener Anmeldung ab
+     ueberlastet meldet Überlastung (Fehler 529)
    Folgeaufrufe (--resume), Verhalten aus ATTRAPPE_WEITER (Standard ok):
      ok          übersetzt jedes Wort aus woerter.json nach teile/<n>.json
      halb        übersetzt je Block nur das erste Wort
@@ -39,6 +40,8 @@ if (!$fortsetzen) {
             antwort('Nichts gemacht.');
         case 'limit':
             antwort('Claude AI usage limit reached|1764000000', true);
+        case 'ueberlastet':
+            antwort('API Error: 529 {"type":"overloaded_error"}', true);
         case 'anmeldung':
             fwrite(STDERR, "Invalid API key · Please run /login\n");
             exit(1);

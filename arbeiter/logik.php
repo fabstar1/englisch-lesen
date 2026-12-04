@@ -15,8 +15,12 @@ const BLOCK_GROESSE = 150;
 const NACHBESSERUNGEN = 2;
 const LIMIT_PAUSE = 1800;
 const GRENZE_STANDARD = 10;
+const ANMELDUNG_PAUSE = 6 * 3600;
+const SPAETER_VERSUCHE = 3;
+const LAUF_MAX = 3600;
 const LIMIT_MUSTER = '/usage limit|limit reached|rate limit|5-hour limit|weekly limit|hit your limit/i';
 const ANMELDUNG_MUSTER = '/oauth|unauthori[sz]ed|\b401\b|invalid api key|\/login|not logged in|authentication/i';
+const SPAETER_MUSTER = '/overloaded|\b5\d\d\b|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up|network error/i';
 const ANMELDUNG_TEXT = 'Die Anmeldung von Claude auf dem Server ist abgelaufen.';
 
 // ---------------------------------------------------------------- Claude
@@ -79,7 +83,7 @@ function claude_ausfuehren(array $befehl, string $ordner, int $zeitgrenze = CLAU
     return ['code' => $abgebrochen ? -1 : $code, 'json' => is_array($json) ? $json : null, 'fehlerausgabe' => $fehler];
 }
 
-/** 'ok' | 'limit' | 'anmeldung' | 'fehler' */
+/** 'ok' | 'limit' | 'anmeldung' | 'spaeter' (Überlastung, Netz) | 'fehler' */
 function ergebnis_art(array $lauf): string
 {
     $json = $lauf['json'];
@@ -92,6 +96,9 @@ function ergebnis_art(array $lauf): string
     }
     if (preg_match(ANMELDUNG_MUSTER, $text)) {
         return 'anmeldung';
+    }
+    if (preg_match(SPAETER_MUSTER, $text)) {
+        return 'spaeter';
     }
     return 'fehler';
 }
@@ -139,6 +146,7 @@ function zustand_lesen(string $heute): array
         'tag' => $heute,
         'anzahl' => ($z['tag'] ?? '') === $heute ? (int) ($z['anzahl'] ?? 0) : 0,
         'grenze' => is_int($z['grenze'] ?? null) ? $z['grenze'] : GRENZE_STANDARD,
+        'pause_bis' => (int) ($z['pause_bis'] ?? 0),
     ];
 }
 
@@ -167,6 +175,7 @@ function text_id(string $titel, string $heute, array $vergeben): string
 
 function kurz(string $s, int $max = 300): string
 {
+    $s = (string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $s);
     $s = trim((string) preg_replace('/\s+/u', ' ', $s));
     return mb_strlen($s) > $max ? mb_substr($s, 0, $max - 1) . '…' : $s;
 }
@@ -213,7 +222,7 @@ function teile_einlesen(array $text, string $ordner): array
     foreach ($dateien as $d) {
         $teil = json_lesen($d);
         foreach (is_array($teil) ? $teil : [] as $k => $v) {
-            $k = (string) preg_replace('/\s+/u', ' ', pr_schluessel(trim((string) $k)));
+            $k = (string) preg_replace('/\s+/u', ' ', pr_schluessel(pr_trim((string) $k)));
             if (is_array($v) && $k !== '') {
                 $g[$k] = ['de' => trim($s($v['de'] ?? '')), 'base' => $s($v['base'] ?? ''), 'pos' => $s($v['pos'] ?? ''), 'note' => $s($v['note'] ?? '')];
             }
@@ -226,6 +235,21 @@ function teile_einlesen(array $text, string $ordner): array
 
 // ---------------------------------------------------------------- Ein Eintrag
 
+/** Sind die Absätze (trotz Schemafehlern woanders) so gebaut, dass sich die Wortliste berechnen lässt? */
+function fehlende_trotz_fehlern(array $text): bool
+{
+    $a = $text['paragraphs'] ?? null;
+    if (!is_array($a) || !array_is_list($a) || $a === []) {
+        return false;
+    }
+    foreach ($a as $absatz) {
+        if (!is_array($absatz) || !is_string($absatz['text'] ?? null)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /** Setzt einen Eintrag auf fehlgeschlagen. */
 function eintrag_fehler(array $eintrag, string $grund): string
 {
@@ -233,7 +257,7 @@ function eintrag_fehler(array $eintrag, string $grund): string
     return 'fehler';
 }
 
-/** Ein Lauf von Claude endete nicht mit Erfolg: Limit, Anmeldung oder Abbruch. */
+/** Ein Lauf von Claude endete nicht mit Erfolg: Limit, Anmeldung, vorübergehender Fehler oder Abbruch. */
 function lauf_ende(array $eintrag, string $art, array $lauf, int $jetzt): string
 {
     if ($art === 'limit') {
@@ -245,6 +269,19 @@ function lauf_ende(array $eintrag, string $art, array $lauf, int $jetzt): string
         return 'anmeldung';
     }
     $text = is_array($lauf['json']) ? (string) ($lauf['json']['result'] ?? '') : '';
+    if ($art === 'spaeter') {
+        $aktuell = queue_eintrag($eintrag['file']);
+        if ($aktuell === null) {
+            return 'spaeter';
+        }
+        $versuche = (int) ($aktuell['versuche'] ?? 0) + 1;
+        if ($versuche >= SPAETER_VERSUCHE) {
+            eintrag_fehler($eintrag, 'Claude war dreimal nicht erreichbar: ' . kurz($text . ' ' . $lauf['fehlerausgabe'], 150));
+        } else {
+            queue_status_setzen($eintrag['file'], ['status' => null, 'seit' => null, 'versuche' => $versuche, 'nicht_vor' => $jetzt + LIMIT_PAUSE]);
+        }
+        return 'spaeter';
+    }
     return eintrag_fehler($eintrag, 'Claude brach ab: ' . kurz($text . ' ' . $lauf['fehlerausgabe'], 200));
 }
 
@@ -257,7 +294,7 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
     $ordner = daten() . '/arbeit/' . basename($eintrag['file'], '.json');
     ordner_loeschen($ordner);
     mkdir("$ordner/teile", 0700, true);
-    $roh = array_diff_key($eintrag, array_flip(['file', 'status', 'seit', 'grund', 'nicht_vor']));
+    $roh = array_diff_key($eintrag, array_flip(['file', 'status', 'seit', 'grund', 'nicht_vor', 'versuche']));
     json_schreiben("$ordner/eintrag.json", $roh);
     $heute = date('Y-m-d', $jetzt);
 
@@ -285,17 +322,25 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
         foreach ([...$befund['ueberzaehlig'], ...$befund['wendungen_ohne']] as $k) {
             unset($text['glosses'][$k]);
         }
+        $fehlend = $befund['fehlend'];
+        if ($befund['fehler'] !== [] && fehlende_trotz_fehlern($text)) {
+            // Schemafehler: die Wortliste trotzdem berechnen, damit die Übersetzungsrunde nicht verloren geht
+            $fehlend = array_values(array_filter(
+                pr_schluessel_liste(array_column($text['paragraphs'], 'text')),
+                fn($k) => !array_key_exists($k, is_array($text['glosses'] ?? null) ? $text['glosses'] : []) && !array_key_exists($k, $grund)
+            ));
+        }
         $maengel = [...$befund['fehler'], ...($befund['fehler'] === [] ? pr_steuerzeichen_fehler($text) : [])];
-        if ($maengel === [] && $befund['fehlend'] === []) {
+        if ($maengel === [] && $fehlend === []) {
             break;
         }
         if ($runde > NACHBESSERUNGEN) {
             return eintrag_fehler($eintrag, 'Der Text bestand die Prüfung nicht: ' . count($maengel) . ' Fehler, '
-                . count($befund['fehlend']) . ' Wörter ohne Übersetzung.');
+                . count($fehlend) . ' Wörter ohne Übersetzung.');
         }
-        $protokoll("  Runde $runde: " . count($befund['fehlend']) . ' Wörter offen, ' . count($maengel) . ' Fehler');
+        $protokoll("  Runde $runde: " . count($fehlend) . ' Wörter offen, ' . count($maengel) . ' Fehler');
         json_schreiben("$ordner/text.json", als_json_text($text));
-        $bloecke = array_chunk($befund['fehlend'], BLOCK_GROESSE);
+        $bloecke = array_chunk($fehlend, BLOCK_GROESSE);
         json_schreiben("$ordner/woerter.json", $bloecke);
         $lauf = $ausfuehren(claude_befehl(uebersetzen_prompt(count($bloecke), $maengel, $runde), $sitzung), $ordner);
         $art = ergebnis_art($lauf);
@@ -312,6 +357,11 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
         ordner_loeschen($ordner);
         return 'verworfen';
     }
+    $neue_id = text_id((string) ($text['title'] ?? ''), $heute, text_ids());
+    if ($neue_id !== $text['id']) {
+        $protokoll("  Id geändert: {$text['id']} -> $neue_id");
+        $text['id'] = $neue_id;
+    }
     text_speichern(als_json_text($text), pr_index_eintrag($text, $befund['woerter']));
     queue_loeschen($eintrag['file']);
     ordner_loeschen($ordner);
@@ -320,13 +370,22 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
 
 // ---------------------------------------------------------------- Hauptschleife
 
-/** Arbeitet Einträge ab, bis keiner offen ist, die Tagesgrenze erreicht ist oder Claude nicht kann. */
+/** Arbeitet Einträge ab, bis keiner offen ist, die Tagesgrenze oder Laufzeit erreicht ist oder Claude nicht kann. */
 function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $protokoll): void
 {
     arbeit_aufraeumen();
+    $start = $uhr();
     while (true) {
         $jetzt = $uhr();
         $z = zustand_lesen(date('Y-m-d', $jetzt));
+        if ($z['pause_bis'] > $jetzt) {
+            $protokoll('Pause bis ' . date('H:i', $z['pause_bis']));
+            return;
+        }
+        if ($jetzt - $start >= LAUF_MAX) {
+            $protokoll('Laufzeit erreicht, Rest beim nächsten Lauf');
+            return;
+        }
         if ($z['anzahl'] >= $z['grenze']) {
             $protokoll("Tagesgrenze von {$z['grenze']} erreicht");
             return;
@@ -347,7 +406,21 @@ function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $p
             $art = eintrag_fehler($e, 'Interner Fehler: ' . $t->getMessage());
         }
         $protokoll("Ende {$e['file']}: $art");
-        if ($art === 'limit' || $art === 'anmeldung') {
+        if ($art === 'limit' || $art === 'spaeter' || $art === 'anmeldung') {
+            // Limit und Überlastung zählen nicht zur Tagesgrenze. Bei Limit und Anmeldung pausiert der ganze Arbeiter,
+            // sonst nähme jeder Lauf den nächsten Eintrag und liefe in dasselbe.
+            $nach = $uhr();
+            $z = zustand_lesen(date('Y-m-d', $nach));
+            if ($art !== 'anmeldung') {
+                $z['anzahl'] = max(0, $z['anzahl'] - 1);
+            }
+            if ($art === 'limit') {
+                $z['pause_bis'] = $nach + LIMIT_PAUSE;
+                queue_status_setzen($e['file'], ['nicht_vor' => $nach + LIMIT_PAUSE]);
+            } elseif ($art === 'anmeldung') {
+                $z['pause_bis'] = $nach + ANMELDUNG_PAUSE;
+            }
+            zustand_schreiben($z);
             return;
         }
     }
