@@ -79,3 +79,7 @@ Gelöscht wird ein fehlgeschlagener Eintrag wie jeder andere über **Löschen**.
 - PHP gegen Node: dieselben Beispieltexte (gültig, fehlende Wörter, falsche Wortart, Wendung ohne Vorkommen, Apostrophe und Bindestriche) liefern in `pruefung.php` und `tools/lib.mjs` dieselben Befunde und dieselben Wortschlüssel.
 - Arbeiter mit Claude-Attrappe (wie `Spiele/tests/hilfe/claude-attrappe.php`): Erfolg, fehlende Wörter mit Nachbesserung, zweimal nicht bestanden, `fehler.txt`, Nutzungslimit, Eintrag während des Laufs gelöscht, Tagesgrenze, Id schon vergeben.
 - Live: die beiden wartenden Anthropic-Einträge (der doppelte wird vorher gelöscht) sind der erste echte Lauf.
+
+## Nachtrag aus dem Umsetzungsplan
+
+Claude arbeitet in zwei Schritten: Lauf 1 beschafft den Text und schreibt `text.json` ohne Übersetzungen. Der Arbeiter berechnet die Wörter ohne Eintrag (Grundwörter abgezogen) und gibt sie in Lauf 2 als `woerter.json` in Blöcken zu 150 vor; Claude schreibt `teile/<n>.json`, der Arbeiter führt zusammen. So muss Claude die Wörter nicht selbst zählen (es hat kein Bash), und `grundwoerter.json` im Arbeitsordner entfällt. Plan: `planning/plans/2026-12-04-arbeiter.md`.
