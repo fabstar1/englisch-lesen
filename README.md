@@ -60,6 +60,7 @@ Auf dem Server (als `fab`):
       php8.5 /home/stilno/englisch-lesen-ki/arbeiter.php --status   # Zähler, Grenze, Pause, Warteschlange
     # ebenso mit --grenze <n> (0 pausiert)
     # ebenso mit --weiter       # Pause aufheben, z. B. nach neuem Token
+    # ebenso mit --probe        # Sandbox prüfen: echter Claude-Lauf, versucht außerhalb zu schreiben (nutzt Opus kurz)
 
 `--status` zeigt Zähler, Grenze, Pause, den laufenden Lauf und die Warteschlange mit Zustand und „wartet bis“.
 

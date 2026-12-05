@@ -9,6 +9,7 @@ declare(strict_types=1);
      php arbeiter.php --grenze <n>  Texte pro Tag festlegen (0 pausiert)
      php arbeiter.php --status      Zähler, Grenze, Pause und Warteschlange zeigen
      php arbeiter.php --weiter      Pause aufheben (nach erneuerter Anmeldung)
+     php arbeiter.php --probe       Sandbox prüfen: echter Claude-Lauf mit Schreib- und Lesetests
 
    Umgebung:
      EL_API      Pfad zu api.php (Standard: ../docs/api.php)
@@ -71,8 +72,20 @@ if (($argv[1] ?? '') === '--status') {
     }
     exit(0);
 }
+if (($argv[1] ?? '') === '--probe') {
+    // Wie ein Lauf im Betrieb (gleiche Umgebung, gleiche Befehlszeile), ohne Sperre und ohne Warteschlange
+    try {
+        anweisungen();
+    } catch (RuntimeException $t) {
+        protokoll($t->getMessage());
+        exit(1);
+    }
+    $probe = claude_probe(fn(array $befehl, string $ordner): array => claude_ausfuehren($befehl, $ordner, 300));
+    echo implode("\n", $probe['zeilen']) . "\n";
+    exit($probe['ok'] ? 0 : 1);
+}
 if (count($argv) > 1) {
-    fwrite(STDERR, "Unbekannter Aufruf. Möglich: (ohne Argument) | --grenze <anzahl> | --status | --weiter\n");
+    fwrite(STDERR, "Unbekannter Aufruf. Möglich: (ohne Argument) | --grenze <anzahl> | --status | --weiter | --probe\n");
     exit(2);
 }
 

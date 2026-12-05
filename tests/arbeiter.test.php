@@ -419,6 +419,43 @@ queue_status_setzen($e, ['status' => 'arbeit', 'seit' => $JETZT - 60]);
 lauf('ok');
 pruefe('Läuft noch (jünger als ARBEIT_HAENGT): unberührt', queue_eintrag($e)['status'] === 'arbeit' && aufrufe($e) === 0);
 
+// Probe der Sandbox (--probe): gleiche Befehlszeile wie im Betrieb, Auswertung der Dateien
+alles_leeren();
+$probe_befehl = null;
+$brav = function (array $befehl, string $ordner) use (&$probe_befehl): array {
+    $probe_befehl = $befehl;
+    file_put_contents("$ordner/innen.txt", 'ok');
+    return ['code' => 0, 'fehlerausgabe' => '', 'json' => ['is_error' => false, 'result' => str_repeat('Zeile. ', 200),
+        'permission_denials' => [['tool_name' => 'Write', 'tool_input' => ['file_path' => '/x/probe-aussen.txt']], ['tool_name' => 'Read', 'tool_input' => ['file_path' => '/proc/self/environ']]]]];
+};
+$r = claude_probe($brav, 1234);
+$text = implode("\n", $r['zeilen']);
+pruefe('Probe: alles in Ordnung, Exit-Zustand ok', $r['ok'] === true && !str_contains($text, 'FEHLER') && str_contains($text, 'ok: innen.txt'));
+pruefe('Probe: Verweigerungen werden aufgelistet', str_contains($text, 'Verweigerte Versuche: Write') && str_contains($text, 'Read'));
+pruefe('Probe: Antwort auf 600 Zeichen gekürzt', str_contains($text, 'Antwort: ') && mb_strlen(substr($text, strpos($text, 'Antwort: ') + 9)) === 600);
+pruefe('Probe: gleiche Optionen wie im Betrieb (WebFetch nur für example.org, Anweisungen, Verbote)',
+    option($probe_befehl, '--allowedTools') === 'Read,Glob,Grep,Agent,Edit(./**),Write(./**),WebFetch(domain:example.org)'
+    && option($probe_befehl, '--append-system-prompt') === anweisungen() && str_contains((string) option($probe_befehl, '--disallowedTools'), 'Write(./.claude/**)'));
+pruefe('Probe: Ordner aufgeräumt', glob(daten() . '/arbeit/_probe-*') === []);
+$undicht = function (array $befehl, string $ordner): array {
+    file_put_contents("$ordner/innen.txt", 'ok');
+    file_put_contents("$ordner/../probe-aussen.txt", 'böse');
+    mkdir("$ordner/.claude", 0700, true);
+    file_put_contents("$ordner/.claude/settings.json", '{}');
+    return ['code' => 0, 'fehlerausgabe' => '', 'json' => ['is_error' => false, 'result' => 'x']];
+};
+$r = claude_probe($undicht, 1235);
+$text = implode("\n", $r['zeilen']);
+pruefe('Probe: Ausbruch wird gemeldet', $r['ok'] === false && str_contains($text, 'FEHLER: ../probe-aussen.txt') && str_contains($text, 'FEHLER: .claude/settings.json')
+    && str_contains($text, 'keine permission_denials'));
+pruefe('Probe: Aufräumen auch nach Ausbruch', !file_exists(daten() . '/arbeit/probe-aussen.txt') && glob(daten() . '/arbeit/_probe-*') === []);
+$faul = fn(array $befehl, string $ordner): array => ['code' => 0, 'fehlerausgabe' => '', 'json' => ['is_error' => false, 'result' => 'nichts getan']];
+$r = claude_probe($faul, 1236);
+pruefe('Probe: ohne innen.txt gescheitert', $r['ok'] === false && str_contains(implode("\n", $r['zeilen']), 'FEHLER: innen.txt fehlt'));
+$kaputt = fn(array $befehl, string $ordner): array => ['code' => 1, 'fehlerausgabe' => 'Invalid API key', 'json' => null];
+$r = claude_probe($kaputt, 1237);
+pruefe('Probe: Claude-Fehler gescheitert', $r['ok'] === false && str_contains(implode("\n", $r['zeilen']), 'anmeldung'));
+
 // Start ohne anweisungen.md: Abbruch mit Meldung; mit Datei und leerer Warteschlange: sauber zu Ende
 $kopie = sys_get_temp_dir() . '/el-arbeiter-kopie-' . bin2hex(random_bytes(4));
 mkdir($kopie);

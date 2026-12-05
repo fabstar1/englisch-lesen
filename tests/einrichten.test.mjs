@@ -28,3 +28,12 @@ test("einrichten.sh: LF, Shebang, keine Anleitung mit Pfad auf dem Server, Einga
   assert.ok(!/sudo bash \/home\/stilno\/englisch-lesen-ki\/einrichten\.sh/.test(s));
   assert.match(s, /claude --version <\/dev\/null/);
 });
+
+test("einrichten.sh: Sandbox einmal als Feld, Unit und Probe daraus; Probe ist arbeiter.php --probe", () => {
+  const s = lies("arbeiter/einrichten.sh");
+  assert.equal((s.match(/^SANDBOX=\(/gm) || []).length, 1);
+  assert.ok(s.includes("$(printf '%s\\n' \"${SANDBOX[@]}\")"));
+  assert.ok(s.includes("for p in \"${DIENST[@]}\" \"${SANDBOX[@]}\"; do props+=(-p \"$p\"); done"));
+  assert.ok(s.includes("systemd-run --wait --pipe --quiet \"${props[@]}\" /usr/bin/php8.5 $KI/arbeiter.php --probe </dev/null"));
+  assert.ok(!/^ProtectSystem=/m.test(s), "Sandbox-Zeilen stehen nicht noch einmal fest in der Unit");
+});

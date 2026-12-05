@@ -10,7 +10,7 @@
 #  2. Claude Code für den Arbeiter (eigene Kopie in /var/lib/englisch-lesen-arbeiter)
 #  3. Umgebung mit dem OAuth-Token aus /etc/lern-arbeiter/env (root, 600)
 #  4. systemd-Dienst englisch-lesen-arbeiter (alle 2 Min.), abgeschottet
-#  5. Probe: Claude mit den Werkzeugen des Arbeiters
+#  5. Probe: echter Claude-Lauf in der Sandbox des Dienstes (arbeiter.php --probe)
 # =========================================================
 set -euo pipefail
 
@@ -22,8 +22,12 @@ WEB=/home/stilno/htdocs/www.stilno.de/englisch-lesen
 DATEN=/home/stilno/daten/englisch-lesen
 STATE=/var/lib/englisch-lesen-arbeiter
 ETC=/etc/englisch-lesen-arbeiter
-WERKZEUGE=$(sed -n "s/^const CLAUDE_WERKZEUGE = '\([^']*\)'.*/\1/p" $KI/logik.php)
-[ -n "$WERKZEUGE" ] || { echo "CLAUDE_WERKZEUGE nicht in $KI/logik.php gefunden. Abbruch."; exit 1; }
+# Wer der Dienst ist und wie er abgeschottet wird: einmal hier, daraus entstehen die Zeilen der Unit (Schritt 4)
+# und die -p-Optionen der Probe (Schritt 5), damit die Probe in genau der Sandbox läuft, die der Dienst hat.
+DIENST=(User=$SITE Group=$SITE "EnvironmentFile=$ETC/env" "WorkingDirectory=$STATE")
+SANDBOX=(ProtectSystem=strict ProtectHome=tmpfs "BindPaths=$DATEN" "BindReadOnlyPaths=$KI $WEB" "ReadWritePaths=$STATE"
+  PrivateTmp=yes PrivateDevices=yes NoNewPrivileges=yes ProtectKernelTunables=yes ProtectKernelModules=yes
+  ProtectControlGroups=yes RestrictSUIDSGID=yes LockPersonality=yes)
 
 schritt(){ printf '\n== %s\n' "$1"; }
 
@@ -68,25 +72,10 @@ ConditionPathExists=$KI/arbeiter.php
 
 [Service]
 Type=oneshot
-User=$SITE
-Group=$SITE
-EnvironmentFile=$ETC/env
-WorkingDirectory=$STATE
+$(printf '%s\n' "${DIENST[@]}")
 ExecStart=/usr/bin/php8.5 $KI/arbeiter.php
 TimeoutStartSec=3h
-ProtectSystem=strict
-ProtectHome=tmpfs
-BindPaths=$DATEN
-BindReadOnlyPaths=$KI $WEB
-ReadWritePaths=$STATE
-PrivateTmp=yes
-PrivateDevices=yes
-NoNewPrivileges=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
+$(printf '%s\n' "${SANDBOX[@]}")
 EOF
 
 cat > /etc/systemd/system/englisch-lesen-arbeiter.timer <<EOF
@@ -106,10 +95,12 @@ systemctl daemon-reload
 systemctl enable --now englisch-lesen-arbeiter.timer
 systemctl list-timers 'englisch-lesen-*' --no-pager
 
-schritt "5. Probe: Claude mit den Werkzeugen des Arbeiters ($WERKZEUGE)"
-systemd-run --wait --pipe --quiet -p User=$SITE -p EnvironmentFile=$ETC/env -p WorkingDirectory=$STATE \
-  $STATE/.local/bin/claude -p 'Nenne nur die Namen aller Werkzeuge, die du hast, durch Komma getrennt.' \
-  --model opus --tools "$WERKZEUGE" --allowedTools "$WERKZEUGE" --output-format json \
-  | php8.5 -r '$j = json_decode(stream_get_contents(STDIN), true); echo ($j["is_error"] ?? true) ? "FEHLER: " : "ok: ", $j["result"] ?? "keine Antwort", "\n";'
+schritt "5. Probe: echter Claude-Lauf in der Sandbox des Dienstes (arbeiter.php --probe)"
+props=()
+for p in "${DIENST[@]}" "${SANDBOX[@]}"; do props+=(-p "$p"); done
+if ! systemd-run --wait --pipe --quiet "${props[@]}" /usr/bin/php8.5 $KI/arbeiter.php --probe </dev/null; then
+  echo "PROBE FEHLGESCHLAGEN (siehe oben)."
+  exit 1
+fi
 
 printf '\nFertig. Bitte die ganze Ausgabe an Claude zurückgeben.\n'
