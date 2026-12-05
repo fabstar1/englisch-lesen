@@ -322,11 +322,11 @@ function option(array $befehl, string $name): ?string
 }
 $url_eintrag = ['kind' => 'url', 'url' => 'https://Example.org/artikel?x=1'];
 $b = claude_befehl('Prompt', null, $url_eintrag);
-pruefe('Befehl: URL-Eintrag darf WebFetch nur für seinen Host', option($b, '--allowedTools') === 'Read,Glob,Grep,Agent,Edit(./**),Write(./**),WebFetch(domain:example.org)'
+pruefe('Befehl: URL-Eintrag darf WebFetch nur für seinen Host', option($b, '--allowedTools') === 'Read(./**),Agent,Edit(./**),Write(./**),WebFetch(domain:example.org)'
     && option($b, '--tools') === CLAUDE_WERKZEUGE);
 $b = claude_befehl('Prompt', null, ['kind' => 'text', 'title' => 'T', 'body' => 'B']);
 pruefe('Befehl: Text-Eintrag ohne WebFetch in beiden Listen', !str_contains((string) option($b, '--tools'), 'WebFetch') && !str_contains((string) option($b, '--allowedTools'), 'WebFetch')
-    && option($b, '--tools') === 'Read,Write,Edit,Glob,Grep,Agent' && option($b, '--allowedTools') === 'Read,Glob,Grep,Agent,Edit(./**),Write(./**)');
+    && option($b, '--tools') === 'Read,Write,Edit,Glob,Grep,Agent' && option($b, '--allowedTools') === 'Read(./**),Agent,Edit(./**),Write(./**)');
 foreach (['https://exa_mple.org/', 'https://a.org,Bash/x', 'https://ex ample.org/', 'ftp:///x', 'https://bücher.de/'] as $feind) {
     $b = claude_befehl('Prompt', null, ['kind' => 'url', 'url' => $feind]);
     pruefe("Befehl: feindlicher Host \"$feind\" ohne WebFetch", !str_contains((string) option($b, '--tools'), 'WebFetch') && !str_contains((string) option($b, '--allowedTools'), 'WebFetch'));
@@ -334,6 +334,9 @@ foreach (['https://exa_mple.org/', 'https://a.org,Bash/x', 'https://ex ample.org
 $verboten = (string) option($b, '--disallowedTools');
 pruefe('Befehl: Verbote für /proc, /var, .claude, CLAUDE.md, .mcp.json', str_contains($verboten, 'Read(//proc/**)') && str_contains($verboten, 'Read(//var/**)')
     && str_contains($verboten, 'Write(./.claude/**)') && str_contains($verboten, 'Edit(./CLAUDE.md)') && str_contains($verboten, 'Write(./.mcp.json)'));
+$d = '//' . ltrim(daten(), '/');
+pruefe('Befehl: Import-Token, Index und Warteschlange im Datenordner verboten', str_contains($verboten, "Read($d/import-token)")
+    && str_contains($verboten, "Read($d/*.json)") && str_contains($verboten, "Read($d/queue/**)"));
 pruefe('Befehl: strikte MCP-Konfiguration, nur Benutzer-Einstellungen', in_array('--strict-mcp-config', $b, true) && option($b, '--setting-sources') === 'user');
 pruefe('Befehl: Anweisungen als Inhalt, nicht als Datei', option($b, '--append-system-prompt') === anweisungen() && !in_array('--append-system-prompt-file', $b, true)
     && str_contains(anweisungen(), 'Text für den Reader anlegen'));
@@ -434,7 +437,7 @@ pruefe('Probe: alles in Ordnung, Exit-Zustand ok', $r['ok'] === true && !str_con
 pruefe('Probe: Verweigerungen werden aufgelistet', str_contains($text, 'Verweigerte Versuche: Write') && str_contains($text, 'Read'));
 pruefe('Probe: Antwort auf 600 Zeichen gekürzt', str_contains($text, 'Antwort: ') && mb_strlen(substr($text, strpos($text, 'Antwort: ') + 9)) === 600);
 pruefe('Probe: gleiche Optionen wie im Betrieb (WebFetch nur für example.org, Anweisungen, Verbote)',
-    option($probe_befehl, '--allowedTools') === 'Read,Glob,Grep,Agent,Edit(./**),Write(./**),WebFetch(domain:example.org)'
+    option($probe_befehl, '--allowedTools') === 'Read(./**),Agent,Edit(./**),Write(./**),WebFetch(domain:example.org)'
     && option($probe_befehl, '--append-system-prompt') === anweisungen() && str_contains((string) option($probe_befehl, '--disallowedTools'), 'Write(./.claude/**)'));
 pruefe('Probe: Ordner aufgeräumt', glob(daten() . '/arbeit/_probe-*') === []);
 $undicht = function (array $befehl, string $ordner): array {

@@ -63,8 +63,12 @@ function claude_befehl(string $prompt, ?string $sitzung, array $eintrag): array
 {
     $host = claude_webfetch_host($eintrag);
     $werkzeuge = array_values(array_filter(explode(',', CLAUDE_WERKZEUGE), fn($w) => $w !== 'WebFetch' || $host !== null));
-    $erlaubt = ['Read', 'Glob', 'Grep', 'Agent', 'Edit(./**)', 'Write(./**)', ...($host !== null ? ["WebFetch(domain:$host)"] : [])];
+    // Lesen nur im Arbeitsordner erlauben (Glob und Grep folgen den Read-Regeln). Außerhalb verbieten die
+    // Regeln unten die heiklen Orte ausdrücklich, auch die Dateien oben im Datenordner (Import-Token, Index, Zähler).
+    $d = '//' . ltrim(daten(), '/');
+    $erlaubt = ['Read(./**)', 'Agent', 'Edit(./**)', 'Write(./**)', ...($host !== null ? ["WebFetch(domain:$host)"] : [])];
     $verboten = ['Read(//proc/**)', 'Read(//sys/**)', 'Read(//etc/**)', 'Read(//var/**)', 'Read(//root/**)',
+        "Read($d/import-token)", "Read($d/*.json)", "Read($d/queue/**)",
         'Edit(./.claude/**)', 'Write(./.claude/**)', 'Edit(./CLAUDE.md)', 'Write(./CLAUDE.md)', 'Edit(./.mcp.json)', 'Write(./.mcp.json)'];
     $befehl = [getenv('CLAUDE_BIN') ?: 'claude', '-p', str_replace(chr(0), '', $prompt),
         '--output-format', 'json',
