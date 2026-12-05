@@ -1,8 +1,8 @@
 // Reader: Bibliothek, Leseansicht, Popup. Angemeldet wird an der PIN-Tür von stilno.de.
-import { segment } from "./tokenizer.js?v=73b728f0";
-import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=73b728f0";
-import { openAddSheet } from "./add.js?v=73b728f0";
-import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=73b728f0";
+import { segment } from "./tokenizer.js?v=64bb5b56";
+import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=64bb5b56";
+import { openAddSheet } from "./add.js?v=64bb5b56";
+import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=64bb5b56";
 
 const bar = document.getElementById("bar");
 const pfad = document.getElementById("pfad");
@@ -329,7 +329,8 @@ function renderQueued(file) {
 
 /** Schild eines Eintrags: Status des Arbeiters, sonst was noch geschieht. */
 function wartetSchild(e, sonst) {
-  if (e.status === "arbeit") return el("span", { class: "badge wartet", text: "wird übersetzt …" });
+  // „arbeit“ nur, solange der Lauf plausibel noch läuft (wie ARBEIT_HAENGT in api.php); ein toter Lauf zeigt das Warteschild
+  if (e.status === "arbeit" && Date.now() / 1000 - (e.seit || 0) < 3 * 3600) return el("span", { class: "badge wartet", text: "wird übersetzt …" });
   if (e.status === "fehler") return el("span", { class: "badge fehler", text: `fehlgeschlagen: ${e.grund || "ohne Angabe"}` });
   return el("span", { class: "badge wartet", text: e.translate ? `wird ins Englische übersetzt, ${e.targetLevel || "B2"}` : sonst });
 }

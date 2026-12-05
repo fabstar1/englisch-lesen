@@ -11,6 +11,7 @@ const SEITE_MAX_WEITERLEITUNGEN = 5;
 const SEITE_ZEITGRENZE = 30;   // Verbindungsaufbau
 const SEITE_LESEPAUSE = 10;    // höchstens so lange ohne neue Bytes
 const SEITE_FRIST = 60.0;      // Gesamtzeit für alle Weiterleitungen und das Lesen
+const SEITE_ABSATZ_MAX = 1500;  // längere Zeilen werden an einem Satzende umgebrochen
 const SEITE_KENNUNG = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 // Unsichtbares, das nie zum Text gehört; überall entfernt
 const SEITE_UNSICHTBAR = ['script', 'style', 'noscript', 'template', 'svg', 'iframe'];
@@ -79,6 +80,43 @@ function seite_bloecke(DOMNode $knoten, array &$aus): void
     $leeren();
 }
 
+/** Eine sehr lange Zeile an Satzenden in Stücke von höchstens SEITE_ABSATZ_MAX Zeichen teilen (ein Satz länger als das bleibt ganz). */
+function seite_umbrechen(string $zeile, int $max = SEITE_ABSATZ_MAX): array
+{
+    $vorsatz = str_starts_with($zeile, '> ') ? '> ' : '';
+    $satzende = '/[.!?][»"”’)\]]*(?=\s)/u';
+    $aus = [];
+    $rest = $zeile;
+    while (mb_strlen($rest) > $max) {
+        $schnitt = null;
+        $kopf = mb_substr($rest, 0, $max + 1);
+        if (preg_match_all($satzende, $kopf, $m, PREG_OFFSET_CAPTURE)) {
+            foreach (array_reverse($m[0]) as [$treffer, $stelle]) {
+                $ende = $stelle + strlen($treffer);
+                if (mb_strlen(substr($kopf, 0, $ende)) >= 300) {
+                    $schnitt = $ende;
+                    break;
+                }
+            }
+        }
+        if ($schnitt === null) {
+            // kein brauchbares Satzende davor: das nächste dahinter
+            if (!preg_match($satzende, $rest, $m2, PREG_OFFSET_CAPTURE, strlen(mb_substr($rest, 0, $max)))) {
+                break;
+            }
+            $schnitt = $m2[0][1] + strlen($m2[0][0]);
+        }
+        $aus[] = rtrim(substr($rest, 0, $schnitt));
+        $rest = ltrim(substr($rest, $schnitt));
+        if ($rest === '') {
+            return $aus;
+        }
+        $rest = $vorsatz . $rest;
+    }
+    $aus[] = $rest;
+    return $aus;
+}
+
 /** Alle Elemente der Liste unterhalb von $wurzel (null: im ganzen Dokument) als Array, damit Änderungen nichts verschieben. */
 function seite_elemente(DOMDocument $doc, array $namen, ?DOMNode $wurzel = null): array
 {
@@ -95,6 +133,8 @@ function html_zu_text(string $html): string
 {
     // libxml würde sonst ein meta-charset über das schon nach UTF-8 gewandelte HTML stellen
     $html = (string) preg_replace('/<meta\b[^>]*\bcharset\s*=[^>]*>/i', '', $html);
+    // Zwei oder mehr <br> hintereinander (auch mit Leerraum dazwischen) sind ein Absatzwechsel, ein einzelnes <br> bleibt ein Leerzeichen
+    $html = (string) preg_replace('/(?:<br\b[^>]*>\s*){2,}/i', '</p><p>', $html);
     $doc = new DOMDocument();
     $alt = libxml_use_internal_errors(true);
     $doc->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOWARNING | LIBXML_NOERROR | LIBXML_NONET);
@@ -147,6 +187,8 @@ function html_zu_text(string $html): string
 
     $bloecke = [];
     seite_bloecke($wurzel, $bloecke);
+    $bloecke = array_merge(...array_map('seite_umbrechen', $bloecke ?: ['']));
+    $bloecke = array_values(array_filter($bloecke, fn($b) => $b !== ''));
     $text = implode("\n\n", [...($kopf === [] ? [] : [implode("\n", $kopf)]), ...$bloecke]);
     return mb_strlen($text) > SEITE_MAX_ZEICHEN ? mb_substr($text, 0, SEITE_MAX_ZEICHEN) : $text;
 }

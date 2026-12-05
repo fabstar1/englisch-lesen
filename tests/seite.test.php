@@ -165,6 +165,27 @@ pruefe('Inhaltsart text/html', seite_inhaltsart_ok('text/html; charset=utf-8') &
 pruefe('Inhaltsart xhtml', seite_inhaltsart_ok('application/xhtml+xml; charset=utf-8'));
 pruefe('Inhaltsart sonst nein', !seite_inhaltsart_ok('application/json') && !seite_inhaltsart_ok('text/htmlx') && !seite_inhaltsart_ok(''));
 
+// Absatzwechsel durch <br><br>, Umbruch sehr langer Zeilen
+$t = html_zu_text("<article><p>One.<br><br>Two.<br> \n <br>Three<br>four</p></article>");
+pruefe('Zwei br: Absatzwechsel, auch mit Leerraum dazwischen', str_contains($t, "One.\n\nTwo.\n\nThree four"));
+$t = html_zu_text('<article><div>Alt<br/><br/>Neu<br>und weiter</div></article>');
+pruefe('div mit br br: zwei Zeilen, einzelnes br bleibt Leerzeichen', str_contains($t, "Alt\n\nNeu und weiter"));
+$satz = 'Dies ist ein Satz mit genau hundert Zeichen, damit sich die Lange leicht berechnen lasst, und es geht weiter. ';
+$lang = str_repeat($satz, 40);   // etwa 4400 Zeichen
+$t = html_zu_text('<article><p>' . $lang . '</p></article>');
+$stuecke = array_values(array_filter(explode("\n\n", $t), fn($z) => str_starts_with($z, 'Dies')));
+$laengen = array_map('mb_strlen', $stuecke);
+pruefe('Lange Zeile: in Stücke bis 1500 Zeichen geteilt', count($stuecke) >= 3 && max($laengen) <= SEITE_ABSATZ_MAX);
+pruefe('Lange Zeile: jedes Stück endet an einem Satzende', array_reduce($stuecke, fn($ok, $z) => $ok && str_ends_with($z, 'weiter.'), true));
+pruefe('Lange Zeile: kein Wort verloren', str_replace(["\n\n", ' '], '', implode('', $stuecke)) === str_replace(' ', '', trim($lang)));
+$t = html_zu_text('<article><p>' . str_repeat('Kurz. ', 100) . '</p></article>');
+pruefe('Zeile unter 1500 Zeichen bleibt ganz', !str_contains(trim(substr($t, strpos($t, 'Kurz'))), "\n\n"));
+$t = html_zu_text('<article><blockquote>' . $lang . '</blockquote></article>');
+pruefe('Langes Zitat: jedes Stück behält „> “', substr_count($t, "\n\n> ") >= 2 && !preg_match('/\n\nDies/', $t));
+$t = html_zu_text('<article><p>' . str_repeat('x', 3000) . '</p></article>');
+pruefe('Ohne Satzende: nicht geteilt, nichts verloren', mb_strlen($t) >= 3000 && !str_contains($t, "x\n\nx"));
+pruefe('seite_umbrechen: Satz länger als das Maximum bleibt ganz', seite_umbrechen(str_repeat('a', 2000) . '. Ende.', 1500) === [str_repeat('a', 2000) . '.', 'Ende.']);
+
 // Verbotene Adressen, ohne dass das Netz gefragt wird
 foreach (['file:///etc/passwd', 'ftp://example.org/x', 'gopher://example.org/', 'http://127.0.0.1/', 'http://127.0.0.1:8080/x',
     'http://[::1]/', 'http://10.1.2.3/', 'http://192.168.0.1/', 'http://169.254.169.254/latest/meta-data/', 'http://100.64.0.1/',
