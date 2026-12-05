@@ -30,6 +30,7 @@ const ID_RE = '/^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,44}$/';
 const DATEI_RE = '/^\d{8}T\d{6}-[0-9a-f]{4}\.json$/';
 const NIVEAUS = ['A2', 'B1', 'B2', 'C1'];
 const MAX_ANFRAGE = 2_000_000;
+const ARBEIT_HAENGT = 3 * 3600; // ein Eintrag „in Arbeit“, der älter ist, gilt wieder als offen
 const IMPORT_NIVEAUS = ['A1', 'A2', 'B1', 'B2', 'C1'];
 const IMPORT_ABSATZTYPEN = ['p', 'h2', 'quote'];
 
@@ -207,12 +208,68 @@ function queue_liste(): array
     return $liste;
 }
 
-function queue_loeschen(mixed $datei): void
+/** Pfad eines Eintrags; prüft den Dateinamen. */
+function queue_pfad(mixed $datei): string
 {
     if (!is_string($datei) || !preg_match(DATEI_RE, $datei)) {
         throw new ApiFehler('Ungültiger Eintrag.');
     }
-    @unlink(daten() . '/queue/' . $datei);
+    return daten() . '/queue/' . $datei;
+}
+
+/** Löscht einen Eintrag. Unter der Sperre, damit der Arbeiter ihn nicht gleichzeitig neu schreibt. */
+function queue_loeschen(mixed $datei): void
+{
+    $pfad = queue_pfad($datei);
+    gesperrt(fn() => @unlink($pfad));
+}
+
+/** Ein Eintrag mit Dateinamen oder null. */
+function queue_eintrag(mixed $datei): ?array
+{
+    $pfad = queue_pfad($datei);
+    $e = json_lesen($pfad);
+    return is_array($e) ? ['file' => basename($pfad)] + $e : null;
+}
+
+/** Ändert Felder eines Eintrags, null entfernt ein Feld. Fehlt der Eintrag, bleibt er weg (Rückgabe false). */
+function queue_status_setzen(mixed $datei, array $felder): bool
+{
+    $pfad = queue_pfad($datei);
+    return gesperrt(function () use ($pfad, $felder) {
+        $e = json_lesen($pfad);
+        if (!is_array($e)) {
+            return false;
+        }
+        foreach ($felder as $k => $v) {
+            if ($v === null) {
+                unset($e[$k]);
+            } else {
+                $e[$k] = $v;
+            }
+        }
+        json_schreiben($pfad, $e);
+        return true;
+    });
+}
+
+/** Der älteste Eintrag, den der Arbeiter jetzt nehmen darf, oder null. */
+function queue_naechster(int $jetzt): ?array
+{
+    foreach (array_reverse(queue_liste()) as $e) {
+        $status = $e['status'] ?? '';
+        if ($status === 'fehler') {
+            continue;
+        }
+        if ($status === 'arbeit' && $jetzt - (int) ($e['seit'] ?? 0) < ARBEIT_HAENGT) {
+            continue;
+        }
+        if ((int) ($e['nicht_vor'] ?? 0) > $jetzt) {
+            continue;
+        }
+        return $e;
+    }
+    return null;
 }
 
 // ---------------------------------------------------------------- Lesetexte der Lernspiele

@@ -11,6 +11,8 @@ Eingabe (Argument oder Nachricht des Nutzers): eine URL, ein Dateipfad oder dire
 
 ## Warteschlange abarbeiten (Aufruf ohne Argument)
 
+Normalerweise erledigt das der Arbeiter auf dem Server von selbst (README, „Arbeiter auf dem Server“). Am Rechner ist das der Notweg und nimmt nur Einträge mit `status: "fehler"` (den `grund` lesen und dem Nutzer nennen), dazu offene Einträge ohne Status, aber nur wenn der Nutzer sagt, dass der Arbeiter steht. Einträge mit `status: "arbeit"` nie nehmen, auch nicht, wenn sie alt aussehen: an denen arbeitet der Server, und ein hängender wird dort nach drei Stunden von selbst wieder offen.
+
 Die Seite legt unterwegs Links und Texte in der Warteschlange auf dem Server ab (www.stilno.de/englisch-lesen). Die Werkzeuge erreichen sie über SSH (`tools/server.mjs`). So werden sie verarbeitet:
 
 1. `node tools/queue.mjs list` liefert ein JSON-Array. Leer: dem Nutzer sagen, dass nichts wartet, und aufhören. Scheitert der Aufruf an SSH, den Fehler nennen und aufhören.

@@ -32,6 +32,12 @@ function eintrag(array $t): array
 {
     return ['id' => $t['id'], 'title' => $t['title'], 'addedAt' => $t['addedAt'], 'wordCount' => 1];
 }
+function queue_loeschen_alle(): void
+{
+    foreach (queue_liste() as $e) {
+        queue_loeschen($e['file']);
+    }
+}
 
 // Leerer Anfang
 pruefe('Index ohne Daten ist leer', index_lesen()['texts'] === []);
@@ -132,6 +138,29 @@ pruefe('Abgelehnte Importe hinterlassen nichts', import_liste() === [$kid]);
 import_loeschen($kid);
 pruefe('import_loeschen entfernt Text der Lernspiele', index_eintrag($kid) === null && !is_file("$tmp/texts/$kid.json"));
 pruefe('import_loeschen eines fehlenden Textes ist kein Fehler', !wirft(fn() => import_loeschen($kid)));
+
+// Warteschlange mit Status (Arbeiter)
+queue_loeschen_alle();
+$q1 = queue_hinzufuegen(['kind' => 'url', 'url' => 'https://example.org/eins']);
+sleep(1);
+$q2 = queue_hinzufuegen(['kind' => 'url', 'url' => 'https://example.org/zwei']);
+$jetzt = time();
+pruefe('Nächster ist der älteste Eintrag', queue_naechster($jetzt)['file'] === $q1);
+pruefe('Status setzen', queue_status_setzen($q1, ['status' => 'arbeit', 'seit' => $jetzt]) === true);
+pruefe('Status steht im Eintrag', queue_eintrag($q1)['status'] === 'arbeit' && queue_eintrag($q1)['seit'] === $jetzt);
+pruefe('Eintrag in Arbeit wird übersprungen', queue_naechster($jetzt)['file'] === $q2);
+pruefe('Hängender Eintrag (über 3 Stunden) gilt wieder als offen', queue_naechster($jetzt + 3 * 3600 + 1)['file'] === $q1);
+queue_status_setzen($q1, ['status' => 'fehler', 'grund' => 'Paywall', 'seit' => null]);
+pruefe('null entfernt ein Feld', !array_key_exists('seit', queue_eintrag($q1)) && queue_eintrag($q1)['grund'] === 'Paywall');
+pruefe('Fehlgeschlagener Eintrag wird übersprungen', queue_naechster($jetzt + 4 * 3600)['file'] === $q2);
+queue_status_setzen($q2, ['nicht_vor' => $jetzt + 1800]);
+pruefe('nicht_vor hält den Eintrag zurück', queue_naechster($jetzt) === null);
+pruefe('nach nicht_vor wieder dran', queue_naechster($jetzt + 1800)['file'] === $q2);
+pruefe('queue_liste liefert den Status mit', array_column(queue_liste(), 'status', 'file')[$q1] === 'fehler');
+queue_loeschen($q2);
+pruefe('Status eines gelöschten Eintrags legt ihn nicht neu an', queue_status_setzen($q2, ['status' => 'arbeit']) === false && queue_eintrag($q2) === null);
+pruefe('Ungültiger Dateiname beim Status abgelehnt', wirft(fn() => queue_status_setzen('../index.json', [])));
+queue_loeschen_alle();
 
 exec('rm -rf ' . escapeshellarg($tmp));
 echo $fehler ? "$fehler Fehler\n" : "Alle Tests bestanden\n";

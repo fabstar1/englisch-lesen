@@ -1,8 +1,8 @@
 // Reader: Bibliothek, Leseansicht, Popup. Angemeldet wird an der PIN-Tür von stilno.de.
-import { segment } from "./tokenizer.js?v=acb98534";
-import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=acb98534";
-import { openAddSheet } from "./add.js?v=acb98534";
-import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=acb98534";
+import { segment } from "./tokenizer.js?v=64bb5b56";
+import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=64bb5b56";
+import { openAddSheet } from "./add.js?v=64bb5b56";
+import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=64bb5b56";
 
 const bar = document.getElementById("bar");
 const pfad = document.getElementById("pfad");
@@ -314,15 +314,25 @@ function renderQueued(file) {
   main.replaceChildren(el("article", { class: "article" }, [
     el("h1", { text: titel }),
     el("div", { class: "meta byline" }, [
-      el("span", { class: "badge wartet", text: "noch nicht übersetzt" }),
+      wartetSchild(eintrag, "noch nicht übersetzt"),
       el("span", { text: formatWords(paragraphs.reduce((n, p) => n + segment(p.text).filter((s) => s.type === "word").length, 0)) }),
     ]),
-    el("p", { class: "hinweis", text: eintrag.translate
-      ? `Dieser Text ist noch auf Deutsch. In Claude Code überträgt /add-text ihn ins Englische (Niveau ${eintrag.targetLevel || "B2"}) und übersetzt dann jedes Wort.`
-      : "Die Übersetzungen fehlen noch. Häufige Wörter kommen aus der Grundliste. In Claude Code holt /add-text den Text ab und übersetzt ihn vollständig." }),
+    el("p", { class: "hinweis", text: eintrag.status === "fehler"
+      ? "Die Übersetzung ist fehlgeschlagen. Um es noch einmal zu versuchen, den Eintrag löschen und den Text neu einfügen."
+      : eintrag.translate
+        ? `Dieser Text ist noch auf Deutsch. Claude überträgt ihn auf dem Server von selbst ins Englische (Niveau ${eintrag.targetLevel || "B2"}) und übersetzt dann jedes Wort.`
+        : "Die Übersetzungen fehlen noch. Häufige Wörter kommen aus der Grundliste. Claude übersetzt den Text auf dem Server von selbst." }),
     ...paragraphs.map((p) => renderParagraph(p, () => false)),
   ]));
   restoreScroll(`q/${file}`);
+}
+
+/** Schild eines Eintrags: Status des Arbeiters, sonst was noch geschieht. */
+function wartetSchild(e, sonst) {
+  // „arbeit“ nur, solange der Lauf plausibel noch läuft (wie ARBEIT_HAENGT in api.php); ein toter Lauf zeigt das Warteschild
+  if (e.status === "arbeit" && Date.now() / 1000 - (e.seit || 0) < 3 * 3600) return el("span", { class: "badge wartet", text: "wird übersetzt …" });
+  if (e.status === "fehler") return el("span", { class: "badge fehler", text: `fehlgeschlagen: ${e.grund || "ohne Angabe"}` });
+  return el("span", { class: "badge wartet", text: e.translate ? `wird ins Englische übersetzt, ${e.targetLevel || "B2"}` : sonst });
 }
 
 /** Karten für die Warteschlange unterhalb der fertigen Texte. */
@@ -334,7 +344,7 @@ function queueCards() {
       return el("a", { class: "card wartend", href: `#/q/${e.file}` }, [
         el("h2", { text: titel }),
         el("div", { class: "meta" }, [
-          el("span", { class: "badge wartet", text: e.translate ? `wird ins Englische übersetzt, ${e.targetLevel || "B2"}` : "noch nicht übersetzt" }),
+          wartetSchild(e, "noch nicht übersetzt"),
           el("span", { text: formatDate(e.addedAt.slice(0, 10)) }),
         ]),
         el("p", { text: e.body.replace(/\s+/g, " ").slice(0, 140) + (e.body.length > 140 ? "…" : "") }),
@@ -344,7 +354,7 @@ function queueCards() {
     return el("div", { class: "card wartend" }, [
       el("h2", { text: domainOf(e.url) }),
       el("div", { class: "meta" }, [
-        el("span", { class: "badge wartet", text: e.translate ? `wird ins Englische übersetzt, ${e.targetLevel || "B2"}` : "wartet auf Verarbeitung" }),
+        wartetSchild(e, "wartet auf Verarbeitung"),
         el("span", { text: formatDate(e.addedAt.slice(0, 10)) }),
       ]),
       el("p", { class: "url", text: e.url }),

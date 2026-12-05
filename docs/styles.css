@@ -379,6 +379,7 @@ body {
 }
 .card.wartend { border-style: dashed; }
 .badge.wartet { background: transparent; border: 1px solid var(--accent); }
+.badge.fehler { background: transparent; border: 1px solid var(--error); color: var(--error); white-space: normal; }
 .card .url { font-family: var(--sans); font-size: 0.8em; word-break: break-all; }
 .article .hinweis {
   font-family: var(--sans);
