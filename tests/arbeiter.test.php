@@ -419,6 +419,23 @@ queue_status_setzen($e, ['status' => 'arbeit', 'seit' => $JETZT - 60]);
 lauf('ok');
 pruefe('Läuft noch (jünger als ARBEIT_HAENGT): unberührt', queue_eintrag($e)['status'] === 'arbeit' && aufrufe($e) === 0);
 
+// Start ohne anweisungen.md: Abbruch mit Meldung; mit Datei und leerer Warteschlange: sauber zu Ende
+$kopie = sys_get_temp_dir() . '/el-arbeiter-kopie-' . bin2hex(random_bytes(4));
+mkdir($kopie);
+foreach (glob(__DIR__ . '/../arbeiter/*.php') as $d) {
+    copy($d, "$kopie/" . basename($d));
+}
+putenv('EL_API=' . realpath(__DIR__ . '/../docs/api.php'));
+putenv("EL_DATEN=$kopie/daten");
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$kopie/arbeiter.php") . ' 2>&1', $ausgabe, $code);
+pruefe('Start ohne anweisungen.md: Exit 1 und Meldung', $code === 1 && str_contains(implode("\n", $ausgabe), 'anweisungen.md'));
+copy(__DIR__ . '/../arbeiter/anweisungen.md', "$kopie/anweisungen.md");
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$kopie/arbeiter.php") . ' 2>&1', $ausgabe, $code);
+pruefe('Start mit anweisungen.md und leerer Warteschlange: Exit 0', $code === 0);
+exec('rm -rf ' . escapeshellarg($kopie));
+putenv('EL_API');
+putenv("EL_DATEN=$tmp");
+
 // Der Lader ist Pflicht: kein Test und kein Aufruf greift versehentlich ins Netz
 pruefe('arbeiten: Lader ist Pflichtparameter', !(new ReflectionFunction('arbeiten'))->getParameters()[4]->isOptional());
 pruefe('eintrag_bearbeiten: Lader ist Pflichtparameter', !(new ReflectionFunction('eintrag_bearbeiten'))->getParameters()[5]->isOptional());

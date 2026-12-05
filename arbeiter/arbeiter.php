@@ -88,6 +88,13 @@ if ($sperre === false) {
 if (!flock($sperre, LOCK_EX | LOCK_NB)) {
     exit(0);
 }
+// Die Anweisungen für Claude einmal lesen: ein Deploy während des Laufs darf sie nicht unter den Läufen wegnehmen
+try {
+    anweisungen();
+} catch (RuntimeException $t) {
+    protokoll($t->getMessage());
+    exit(1);
+}
 $grund = json_lesen(dirname($api) . '/base-words.json');
 if (!is_array($grund)) {
     protokoll('base-words.json fehlt neben api.php');
