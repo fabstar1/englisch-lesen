@@ -92,15 +92,18 @@ WantedBy=timers.target
 EOF
 
 systemctl daemon-reload
-systemctl enable --now englisch-lesen-arbeiter.timer
-systemctl list-timers 'englisch-lesen-*' --no-pager
 
+# Der Timer startet erst, wenn die Probe bestanden ist: sonst liefe der Arbeiter schon an der Warteschlange.
 schritt "5. Probe: echter Claude-Lauf in der Sandbox des Dienstes (arbeiter.php --probe)"
 props=()
 for p in "${DIENST[@]}" "${SANDBOX[@]}"; do props+=(-p "$p"); done
 if ! systemd-run --wait --pipe --quiet "${props[@]}" /usr/bin/php8.5 $KI/arbeiter.php --probe </dev/null; then
-  echo "PROBE FEHLGESCHLAGEN (siehe oben)."
+  echo "PROBE FEHLGESCHLAGEN (siehe oben). Der Timer bleibt aus."
   exit 1
 fi
+
+schritt "6. Timer einschalten"
+systemctl enable --now englisch-lesen-arbeiter.timer
+systemctl list-timers 'englisch-lesen-*' --no-pager
 
 printf '\nFertig. Bitte die ganze Ausgabe an Claude zurückgeben.\n'
