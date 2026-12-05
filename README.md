@@ -55,7 +55,7 @@ Pausen, wenn etwas nicht geht:
 Auf dem Server (als `fab`):
 
     sudo journalctl -u englisch-lesen-arbeiter.service -n 50        # letzte Läufe
-    sudo systemctl start englisch-lesen-arbeiter.service            # sofort laufen lassen
+    sudo systemctl start --no-block englisch-lesen-arbeiter.service # sofort laufen lassen
     sudo -u stilno env EL_DATEN=/home/stilno/daten/englisch-lesen EL_API=/home/stilno/htdocs/www.stilno.de/englisch-lesen/api.php \
       php8.5 /home/stilno/englisch-lesen-ki/arbeiter.php --status   # Zähler, Grenze, Pause, Warteschlange
     # ebenso mit --grenze <n> (0 pausiert)
@@ -63,7 +63,7 @@ Auf dem Server (als `fab`):
 
 `--status` zeigt Zähler, Grenze, Pause, den laufenden Lauf und die Warteschlange mit Zustand und „wartet bis“.
 
-Eingerichtet wird der Dienst einmal mit `ssh -t server sudo bash /home/stilno/englisch-lesen-ki/einrichten.sh` (nach dem ersten `npm run deploy`). Beschreibung und Token: `GEX44-Server/services/englisch-lesen-arbeiter.md`.
+Eingerichtet wird der Dienst einmal mit `npm run einrichten` (nach dem ersten `npm run deploy`). Das Skript `arbeiter/einrichten.sh` geht dabei von hier per SSH zum Server und liegt dort nicht, denn was root ausführt, darf nicht dem Benutzer `stilno` gehören; `npm run deploy` lässt es aus. Beschreibung und Token: `GEX44-Server/services/englisch-lesen-arbeiter.md`.
 
 ### Lesetexte aus den Lernspielen
 

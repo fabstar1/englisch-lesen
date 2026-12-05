@@ -36,7 +36,7 @@ echo "Hochgeladen nach ${WEB} und ${KI}"`;
 
 // Das Skript geht als Argument mit, die Dateien über die Standardeingabe.
 const befehl = `sudo bash -c "$(echo ${Buffer.from(skript).toString("base64")} | base64 -d)"`;
-const tar = spawn("tar", ["czf", "-", "docs", "arbeiter"], { cwd: ROOT, stdio: ["ignore", "pipe", "inherit"] });
+const tar = spawn("tar", ["czf", "-", "--exclude=arbeiter/einrichten.sh", "docs", "arbeiter"], { cwd: ROOT, stdio: ["ignore", "pipe", "inherit"] });
 const ssh = spawn(SSH, [HOST, befehl], { stdio: ["pipe", "inherit", "inherit"] });
 tar.stdout.pipe(ssh.stdin);
 

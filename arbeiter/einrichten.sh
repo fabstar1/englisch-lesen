@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # =========================================================
 # Einmalige Einrichtung des Arbeiters von Englisch lesen auf dem GEX44. Läuft als root, kann mehrmals laufen.
-# Kommt mit npm run deploy auf den Server. Start am PC (PowerShell) oder Mac:
+# Liegt nicht auf dem Server (npm run deploy lässt es aus: was root ausführt, darf nicht dem Benutzer stilno gehören).
+# Start am PC oder Mac, im Projektordner:
 #
-#   ssh -t server sudo bash /home/stilno/englisch-lesen-ki/einrichten.sh
+#   npm run einrichten
 #
 #  1. Ordner (HOME des Arbeiters, Umgebung)
 #  2. Claude Code für den Arbeiter (eigene Kopie in /var/lib/englisch-lesen-arbeiter)
@@ -35,9 +36,9 @@ schritt "2. Claude Code für den Arbeiter"
 if [ -x $STATE/.local/bin/claude ]; then
   echo "schon installiert"
 else
-  sudo -u $SITE env HOME=$STATE bash -c 'cd ~ && curl -fsSL https://claude.ai/install.sh | bash'
+  sudo -u $SITE env HOME=$STATE bash -c 'cd ~ && curl -fsSL https://claude.ai/install.sh | bash' </dev/null
 fi
-sudo -u $SITE env HOME=$STATE $STATE/.local/bin/claude --version
+sudo -u $SITE env HOME=$STATE $STATE/.local/bin/claude --version </dev/null
 
 schritt "3. Umgebung"
 if [ ! -f $ETC/env ]; then

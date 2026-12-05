@@ -17,6 +17,7 @@
     "publish": "node tools/publish.mjs",
     "pull": "node tools/pull.mjs",
     "deploy": "node tools/deploy.mjs",
+    "einrichten": "node tools/einrichten.mjs",
     "stamp": "node tools/stamp.mjs",
     "serve": "node tools/serve.mjs",
     "icons": "node tools/make-icons.mjs",
