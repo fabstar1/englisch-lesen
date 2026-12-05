@@ -11,6 +11,7 @@
 #  3. Umgebung mit dem OAuth-Token aus /etc/lern-arbeiter/env (root, 600)
 #  4. systemd-Dienst englisch-lesen-arbeiter (alle 2 Min.), abgeschottet
 #  5. Probe: echter Claude-Lauf in der Sandbox des Dienstes (arbeiter.php --probe)
+#  6. Timer einschalten (nur nach bestandener Probe)
 # =========================================================
 set -euo pipefail
 
