@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,4 +56,31 @@ test("merge: unlesbare Teildatei wird gemeldet, Rest übernommen", () => {
 test("merge: ohne Teile-Ordner Exit-Code 1", () => {
   const { file } = fixture(null);
   assert.throws(() => run(file), (e) => e.status === 1);
+});
+
+test("merge: deutscher Text, en-Einträge und Stellen werden angehängt, nicht als Glossar gelesen", () => {
+  const dir = mkdtempSync(join(tmpdir(), "merge-"));
+  const file = join(dir, "2026-12-07-de.json");
+  const bestehend = { key: "aufstehen", p: 2, stelle: "Er [[stand]] früh [[auf]]" };
+  writeFileSync(file, JSON.stringify({
+    id: "2026-12-07-de", lang: "de", title: "De", author: "", source: "", addedAt: "2026-12-07", level: "A2", summary: "Test.",
+    paragraphs: [{ type: "p", text: "Wir treffen morgen eine Entscheidung." }, { type: "p", text: "Er stand früh auf." }],
+    glosses: {}, stellen: [bestehend],
+  }));
+  const partsDir = join(dir, ".parts", "2026-12-07-de");
+  mkdirSync(partsDir, { recursive: true });
+  const neu = { key: "eine entscheidung treffen", p: 1, stelle: "Wir [[treffen]] morgen [[eine Entscheidung]]" };
+  writeFileSync(join(partsDir, "1.json"), JSON.stringify({ treffen: { en: "to meet", pos: "Verb" }, bad: { de: "falsch" } }));
+  writeFileSync(join(partsDir, "wendungen.json"), JSON.stringify({ "eine entscheidung treffen": { en: "to make a decision", pos: "Wendung" } }));
+  writeFileSync(join(partsDir, "stellen.json"), JSON.stringify([neu, bestehend, { key: "x" }]));
+  const r = spawnSync("node", [TOOL, file], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const text = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(text.glosses.treffen, { en: "to meet", base: "", pos: "Verb", note: "" });
+  assert.deepEqual(Object.keys(text.glosses), ["eine entscheidung treffen", "treffen"]);
+  assert.deepEqual(text.stellen, [bestehend, neu]);
+  assert.match(r.stdout, /1 Stellen angehängt/);
+  assert.match(r.stderr, /Verworfen stellen\.json Nr\. 3/);
+  assert.match(r.stderr, /Verworfen 1\.json "bad"/);
+  assert.doesNotMatch(r.stderr, /Verworfen stellen\.json "/);
 });
