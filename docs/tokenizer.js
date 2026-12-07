@@ -177,3 +177,41 @@ export function pruefeStellen(paragraphs, stellen, hatEintrag) {
   });
   return { gueltig, ungueltig };
 }
+
+/**
+ * Fasst die Wörter gültiger Stellen zu Wendungs-Segmenten zusammen (deutsche Texte).
+ * stellen: [{ id, key, words }] mit Wortnummern wie resolveStelle. Teile derselben Stelle, die nur durch
+ * Leerraum getrennt sind, werden ein Segment; getrennte Teile sind je ein Segment mit derselben stelle-Id.
+ */
+export function annotateStellen(segments, stellen) {
+  const zuStelle = new Map();
+  for (const s of stellen) for (const w of s.words) zuStelle.set(w, s);
+  if (zuStelle.size === 0) return segments;
+  const out = [];
+  let wortNr = -1;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.type !== "word") {
+      out.push(seg);
+      continue;
+    }
+    wortNr++;
+    const st = zuStelle.get(wortNr);
+    if (!st) {
+      out.push(seg);
+      continue;
+    }
+    const parts = [seg];
+    let text = seg.text;
+    // Folgt nach reinem Leerraum das nächste Wort derselben Stelle, gehört es in dasselbe Segment
+    while (segments[i + 1]?.type === "other" && /^\s+$/.test(segments[i + 1].text)
+      && segments[i + 2]?.type === "word" && zuStelle.get(wortNr + 1) === st) {
+      text += segments[i + 1].text + segments[i + 2].text;
+      parts.push(segments[i + 2]);
+      i += 2;
+      wortNr++;
+    }
+    out.push({ type: "phrase", text, key: st.key, stelle: st.id, parts });
+  }
+  return out;
+}

@@ -1,5 +1,5 @@
 // Lesecode: Darstellung der Absätze und Wort-Popup.
-import { segment, annotate } from "./tokenizer.js?v=64bb5b56";
+import { segment, annotate, annotateStellen } from "./tokenizer.js?v=64bb5b56";
 
 export const has = (obj, key) => obj !== null && typeof obj === "object" && Object.hasOwn(obj, key);
 export const isNarrow = () => matchMedia("(max-width: 699px)").matches;
@@ -17,13 +17,19 @@ export function el(tag, attrs = {}, children = []) {
   return node;
 }
 
-/** Absatz darstellen: jedes Wort und jede Wendung wird antippbar; Schlüssel aus hervorheben bekommen die Klasse "v". */
-export function renderParagraph(p, hasKey, hervorheben = new Set()) {
+/**
+ * Absatz darstellen: jedes Wort und jede Wendung wird antippbar; Schlüssel aus hervorheben bekommen die Klasse "v".
+ * Mit stellen (deutsche Texte, auch leer) kommen Wendungen nur aus den Stellen; Teile einer Stelle tragen data-stelle.
+ */
+export function renderParagraph(p, hasKey, hervorheben = new Set(), stellen = null) {
   const frag = document.createDocumentFragment();
-  for (const seg of annotate(segment(p.text), hasKey)) {
+  const segs = stellen ? annotateStellen(segment(p.text), stellen) : annotate(segment(p.text), hasKey);
+  for (const seg of segs) {
     if (seg.type === "word" || seg.type === "phrase") {
       const klasse = (seg.type === "phrase" ? "w phrase" : "w") + (hervorheben.has(seg.key) ? " v" : "");
-      frag.append(el("span", { class: klasse, "data-key": seg.key, text: seg.text }));
+      const attrs = { class: klasse, "data-key": seg.key, text: seg.text };
+      if (seg.stelle) attrs["data-stelle"] = seg.stelle;
+      frag.append(el("span", attrs));
     } else {
       frag.append(seg.text);
     }
@@ -36,20 +42,28 @@ export function renderParagraph(p, hasKey, hervorheben = new Set()) {
 // ---------- Popup ----------
 // Öffnet nur per Klick oder Tippen, auf allen Geräten gleich. Kein Hover.
 
-/** Wort-Popup einrichten. lookup(key) liefert die Übersetzung oder null. Gibt { close } zurück. */
+/**
+ * Wort-Popup einrichten. lookup(key) liefert { bedeutung, base, pos, note } oder null. Gibt { close } zurück.
+ * Gehört das Wort zu einer Stelle (data-stelle), werden alle Teile der Stelle hervorgehoben.
+ */
 export function popupEinrichten(main, popup, lookup) {
-  let offen = null; // { span } des gerade geöffneten Popups
+  let offen = null; // { span, teile } des gerade geöffneten Popups
 
-  function fillPopup(span) {
+  const teileVon = (span) => (span.dataset.stelle
+    ? [...main.querySelectorAll(`.w[data-stelle="${CSS.escape(span.dataset.stelle)}"]`)]
+    : [span]);
+
+  function fillPopup(span, teile) {
     const g = lookup(span.dataset.key);
     popup.replaceChildren();
     if (isNarrow()) popup.append(el("button", { class: "pop-close", "aria-label": "Schließen", onclick: close, text: "×" }));
-    const head = el("div", { class: "pop-head" }, [el("span", { class: "pop-word", text: span.textContent })]);
+    const wort = teile.map((t) => t.textContent).join(" … ");
+    const head = el("div", { class: "pop-head" }, [el("span", { class: "pop-word", text: wort })]);
     if (g && g.base) head.append(el("span", { class: "pop-base", text: `(${g.base})` }));
     if (g && g.pos) head.append(el("span", { class: "badge", text: g.pos }));
     popup.append(head);
     if (g) {
-      popup.append(el("div", { class: "pop-de", text: g.de }));
+      popup.append(el("div", { class: "pop-de", text: g.bedeutung }));
       if (g.note) popup.append(el("div", { class: "pop-note", text: g.note }));
     } else {
       popup.append(el("div", { class: "pop-de muted", text: "Keine Übersetzung gespeichert." }));
@@ -71,10 +85,11 @@ export function popupEinrichten(main, popup, lookup) {
   }
 
   function open(span) {
-    if (offen && offen.span !== span) offen.span.classList.remove("active");
-    fillPopup(span);
-    span.classList.add("active");
-    offen = { span };
+    if (offen) for (const t of offen.teile) t.classList.remove("active");
+    const teile = teileVon(span);
+    fillPopup(span, teile);
+    for (const t of teile) t.classList.add("active");
+    offen = { span, teile };
     popup.hidden = false;
     if (isNarrow()) {
       popup.style.left = "";
@@ -86,7 +101,7 @@ export function popupEinrichten(main, popup, lookup) {
 
   function close() {
     if (!offen) return;
-    offen.span.classList.remove("active");
+    for (const t of offen.teile) t.classList.remove("active");
     offen = null;
     popup.hidden = true;
   }
@@ -95,8 +110,8 @@ export function popupEinrichten(main, popup, lookup) {
     const span = ev.target.closest(".w");
     if (!span) return;
     ev.stopPropagation();
-    // Dasselbe Wort noch einmal antippen schließt das Popup.
-    if (offen && offen.span === span) {
+    // Dasselbe Wort (oder ein Teil derselben Wendung) noch einmal antippen schließt das Popup.
+    if (offen && offen.teile.includes(span)) {
       close();
       return;
     }

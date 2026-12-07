@@ -106,3 +106,29 @@ test("pruefeStellen: gültige, unbekannte, falscher Absatz, überschneidende", (
   const paragraphs = absaetze.map((text) => ({ type: "p", text }));
   assert.deepEqual(pruefeStellen(paragraphs, stellen, (k) => eintraege.includes(k)), erwartet);
 });
+
+import { annotateStellen } from "../docs/tokenizer.js";
+
+test("annotateStellen: getrennte Teile einer Stelle, zusammenhängende Teile in einem Segment", () => {
+  const segs = annotateStellen(segment("Wir treffen morgen eine Entscheidung."), [{ id: "1-0", key: "k", words: [1, 3, 4] }]);
+  assert.deepEqual(segs.map((s) => [s.type, s.text, s.stelle ?? null, s.key ?? null]), [
+    ["word", "Wir", null, "wir"],
+    ["other", " ", null, null],
+    ["phrase", "treffen", "1-0", "k"],
+    ["other", " ", null, null],
+    ["word", "morgen", null, "morgen"],
+    ["other", " ", null, null],
+    ["phrase", "eine Entscheidung", "1-0", "k"],
+    ["other", ".", null, null],
+  ]);
+});
+
+test("annotateStellen: ohne Stellen unverändert", () => {
+  const segs = segment("Er stand früh auf.");
+  assert.deepEqual(annotateStellen(segs, []), segs);
+});
+
+test("annotate: englische zusammenhängende Wendung unverändert eine Phrase", () => {
+  const segs = annotate(segment("He gave up."), (k) => k === "gave up");
+  assert.deepEqual(segs.filter((s) => s.type === "phrase").map((s) => [s.text, s.key]), [["gave up", "gave up"]]);
+});

@@ -26,8 +26,16 @@ export function openAddSheet({ onDone }) {
   const textFeld = el("textarea", { rows: "7", placeholder: "Text hier einfügen" });
   const speichern = el("button", { class: "btn", type: "submit", text: "Speichern" });
 
-  // Deutsche Quelle: wird zuerst ins Englische übersetzt, dann wie üblich verglost.
-  const uebersetzen = el("input", { type: "checkbox", id: "uebersetzen" });
+  // Sprache: englisch lesen, deutsch lesen (englische Bedeutung beim Antippen) oder deutsch ins Englische übertragen.
+  const wahl = (wert, text, checked = false) => {
+    const input = el("input", { type: "radio", name: "sprache", id: `sprache-${wert}`, value: wert });
+    input.checked = checked;
+    return { input, label: el("label", { for: `sprache-${wert}` }, [input, el("span", { text: ` ${text}` })]) };
+  };
+  const englisch = wahl("en", "Englisch lesen", true);
+  const deutsch = wahl("de", "Deutsch lesen, Englisch beim Antippen");
+  const uebertragen = wahl("uebersetzen", "Deutsch, ins Englische übertragen");
+  const sprache = () => (deutsch.input.checked ? "de" : uebertragen.input.checked ? "uebersetzen" : "en");
   const niveau = el("select", { id: "niveau", hidden: "" }, [
     el("option", { value: "A2", text: "A2, sehr einfach" }),
     el("option", { value: "B1", text: "B1, einfach" }),
@@ -35,14 +43,20 @@ export function openAddSheet({ onDone }) {
     el("option", { value: "C1", text: "C1, anspruchsvoll" }),
   ]);
   niveau.value = "B2";
-  const uebersetzenBereich = el("div", { class: "schalter" }, [
-    el("label", { for: "uebersetzen" }, [uebersetzen, el("span", { text: " Quelle ist deutsch, ins Englische übersetzen" })]),
+  const uebersetzenBereich = el("fieldset", { class: "schalter sprachwahl" }, [
+    el("legend", { text: "Sprache des Textes" }),
+    englisch.label,
+    deutsch.label,
+    uebertragen.label,
     el("div", { class: "niveauzeile", hidden: "" }, [el("label", { for: "niveau", text: "Englisch-Niveau: " }), niveau]),
   ]);
-  uebersetzen.addEventListener("change", () => {
-    uebersetzenBereich.querySelector(".niveauzeile").hidden = !uebersetzen.checked;
-    niveau.hidden = !uebersetzen.checked;
-  });
+  for (const w of [englisch, deutsch, uebertragen]) {
+    w.input.addEventListener("change", () => {
+      const an = sprache() === "uebersetzen";
+      uebersetzenBereich.querySelector(".niveauzeile").hidden = !an;
+      niveau.hidden = !an;
+    });
+  }
 
   let modus = "url";
   const urlBereich = el("div", {}, [urlFeld]);
@@ -67,9 +81,11 @@ export function openAddSheet({ onDone }) {
       ev.preventDefault();
       status.textContent = "";
       const eintrag = { kind: modus };
-      if (uebersetzen.checked) {
+      if (sprache() === "uebersetzen") {
         eintrag.translate = true;
         eintrag.targetLevel = niveau.value;
+      } else if (sprache() === "de") {
+        eintrag.lang = "de";
       }
       if (modus === "url") {
         const url = urlFeld.value.trim();
@@ -92,7 +108,7 @@ export function openAddSheet({ onDone }) {
       try {
         await hinzufuegen(eintrag);
         schliessen();
-        onDone(modus, uebersetzen.checked);
+        onDone(modus, sprache());
       } catch (e) {
         status.textContent = e.message;
         speichern.disabled = false;

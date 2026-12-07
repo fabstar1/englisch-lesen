@@ -1,5 +1,5 @@
 // Reader: Bibliothek, Leseansicht, Popup. Angemeldet wird an der PIN-Tür von stilno.de.
-import { segment } from "./tokenizer.js?v=64bb5b56";
+import { segment, pruefeStellen } from "./tokenizer.js?v=64bb5b56";
 import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=64bb5b56";
 import { openAddSheet } from "./add.js?v=64bb5b56";
 import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=64bb5b56";
@@ -30,9 +30,10 @@ const state = {
   bereit: false, // Bibliothek geladen
   index: null,
   base: {},
+  baseDe: null, // Grundliste für deutsche Texte, geladen beim ersten deutschen Text
   texts: new Map(), // id -> Text (nur im Speicher)
   fontSize: 19,
-  current: null, // { id, title, glosses } in der Leseansicht
+  current: null, // { id, title, glosses, lang } in der Leseansicht
   queue: [], // Warteschlangen-Einträge, je { file, kind, ... }
 };
 
@@ -139,12 +140,14 @@ function renderBar() {
       title: "Hinzufügen",
       text: "+",
       onclick: () => openAddSheet({
-        onDone: async (modus, wirdUebersetzt) => {
+        onDone: async (modus, sprache) => {
           renderMessage(
             modus === "url" ? "Link gespeichert." : "Text gespeichert.",
-            wirdUebersetzt
+            sprache === "uebersetzen"
               ? "Er steht in der Warteschlange und wird zuerst ins Englische übersetzt. Das macht /add-text in Claude Code."
-              : "Er steht jetzt in der Warteschlange. In Claude Code holt /add-text ihn ab und übersetzt ihn.",
+              : sprache === "de"
+                ? "Er steht in der Warteschlange und wird auf Deutsch vorbereitet."
+                : "Er steht jetzt in der Warteschlange. In Claude Code holt /add-text ihn ab und übersetzt ihn.",
           );
           await loadQueue();
           setTimeout(() => { if (!state.current) renderLibrary(); }, 1400);
@@ -296,7 +299,7 @@ function bodyToParagraphs(body) {
     .map((text) => ({ type: "p", text }));
 }
 
-function renderQueued(file) {
+async function renderQueued(file) {
   const eintrag = state.queue.find((e) => e.file === file);
   if (!eintrag || eintrag.kind !== "text") {
     main.className = "view";
@@ -307,24 +310,43 @@ function renderQueued(file) {
     return;
   }
   const titel = eintrag.title || "Ohne Titel";
-  state.current = { id: `q/${file}`, title: titel, glosses: {} };
+  const lang = eintrag.lang === "de" ? "de" : "en";
+  if (lang === "de") await ladeBaseDe();
+  if (location.hash !== `#/q/${file}`) return; // inzwischen woanders
+  state.current = { id: `q/${file}`, title: titel, glosses: {}, lang };
   renderBar();
   const paragraphs = bodyToParagraphs(eintrag.body);
   main.className = "view";
   main.replaceChildren(el("article", { class: "article" }, [
     el("h1", { text: titel }),
     el("div", { class: "meta byline" }, [
+      lang === "de" ? sprachSchild() : null,
       wartetSchild(eintrag, "noch nicht übersetzt"),
       el("span", { text: formatWords(paragraphs.reduce((n, p) => n + segment(p.text).filter((s) => s.type === "word").length, 0)) }),
     ]),
     el("p", { class: "hinweis", text: eintrag.status === "fehler"
       ? "Die Übersetzung ist fehlgeschlagen. Um es noch einmal zu versuchen, den Eintrag löschen und den Text neu einfügen."
-      : eintrag.translate
+      : lang === "de"
+        ? "Die englischen Bedeutungen fehlen noch. Häufige Wörter kommen aus der Grundliste. Claude bereitet den Text auf dem Server von selbst vor."
+        : eintrag.translate
         ? `Dieser Text ist noch auf Deutsch. Claude überträgt ihn auf dem Server von selbst ins Englische (Niveau ${eintrag.targetLevel || "B2"}) und übersetzt dann jedes Wort.`
         : "Die Übersetzungen fehlen noch. Häufige Wörter kommen aus der Grundliste. Claude übersetzt den Text auf dem Server von selbst." }),
     ...paragraphs.map((p) => renderParagraph(p, () => false)),
   ]));
   restoreScroll(`q/${file}`);
+}
+
+/** Schild für deutsche Texte. */
+const sprachSchild = () => el("span", { class: "badge sprache", text: "Deutsch" });
+
+/** Grundliste für deutsche Texte einmal laden; fehlt sie, gibt es eben nur die Einträge des Textes. */
+async function ladeBaseDe() {
+  if (state.baseDe) return;
+  try {
+    state.baseDe = (await fetchJson("base-words-de.json")) || {};
+  } catch {
+    state.baseDe = {};
+  }
 }
 
 /** Schild eines Eintrags: Status des Arbeiters, sonst was noch geschieht. */
@@ -344,6 +366,7 @@ function queueCards() {
       return el("a", { class: "card wartend", href: `#/q/${e.file}` }, [
         el("h2", { text: titel }),
         el("div", { class: "meta" }, [
+          e.lang === "de" ? sprachSchild() : null,
           wartetSchild(e, "noch nicht übersetzt"),
           el("span", { text: formatDate(e.addedAt.slice(0, 10)) }),
         ]),
@@ -354,6 +377,7 @@ function queueCards() {
     return el("div", { class: "card wartend" }, [
       el("h2", { text: domainOf(e.url) }),
       el("div", { class: "meta" }, [
+        e.lang === "de" ? sprachSchild() : null,
         wartetSchild(e, "wartet auf Verarbeitung"),
         el("span", { text: formatDate(e.addedAt.slice(0, 10)) }),
       ]),
@@ -379,6 +403,7 @@ function renderLibrary() {
       t.child ? el("span", { class: "badge kind", text: `für ${t.child}` }) : null,
       el("span", { class: "badge", text: t.level }),
       t.translatedFrom ? el("span", { class: "badge uebersetzt", text: `aus dem ${t.translatedFrom}` }) : null,
+      t.lang === "de" ? sprachSchild() : null,
       el("span", { text: formatWords(t.wordCount) }),
       el("span", { text: formatDate(t.addedAt) }),
     ]),
@@ -424,10 +449,19 @@ async function renderText(id) {
     ]));
     return;
   }
+  const lang = text.lang === "de" ? "de" : "en";
+  if (lang === "de") await ladeBaseDe();
   if (location.hash !== `#/t/${id}`) return; // inzwischen woanders
-  state.current = { id, title: text.title, glosses: text.glosses || {} };
+  state.current = { id, title: text.title, glosses: text.glosses || {}, lang };
   renderBar();
   const hasKey = (k) => has(state.current.glosses, k);
+  // Deutsche Texte: gültige Stellen je Absatz (p zählt ab 1); ungültige ignoriert der Reader still
+  let stellenJeAbsatz = null;
+  if (lang === "de") {
+    stellenJeAbsatz = text.paragraphs.map(() => []);
+    const { gueltig } = pruefeStellen(text.paragraphs, Array.isArray(text.stellen) ? text.stellen : [], hasKey);
+    for (const g of gueltig) stellenJeAbsatz[g.p - 1].push({ id: `${g.p}-${g.index}`, key: g.key, words: g.words });
+  }
   const hervorheben = new Set(Array.isArray(text.hervorheben) ? text.hervorheben : []);
   const article = el("article", { class: "article" }, [
     el("h1", { text: text.title }),
@@ -437,9 +471,10 @@ async function renderText(id) {
       text.child ? el("span", { class: "badge kind", text: `für ${text.child}` }) : null,
       el("span", { class: "badge", text: text.level }),
       text.translatedFrom ? el("span", { class: "badge uebersetzt", text: `aus dem ${text.translatedFrom} übersetzt` }) : null,
+      lang === "de" ? sprachSchild() : null,
       meta ? el("span", { text: formatWords(meta.wordCount) }) : null,
     ]),
-    ...text.paragraphs.map((p) => renderParagraph(p, hasKey, hervorheben)),
+    ...text.paragraphs.map((p, i) => renderParagraph(p, hasKey, hervorheben, stellenJeAbsatz ? stellenJeAbsatz[i] : null)),
   ]);
   main.replaceChildren(article);
   restoreScroll(id);
@@ -469,10 +504,16 @@ function restoreScroll(id) {
 // ---------- Popup ----------
 // Der Popup-Code liegt in leser.js (gemeinsam mit der öffentlichen Leseseite).
 
+// Englische Texte zeigen de, deutsche Texte en; ein deutscher Text zeigt nie eine deutsche Bedeutung.
 const pop = popupEinrichten(main, popup, (key) => {
-  if (state.current && has(state.current.glosses, key)) return state.current.glosses[key];
-  if (has(state.base, key)) return state.base[key];
-  return null;
+  const deutsch = state.current && state.current.lang === "de";
+  const grund = deutsch ? state.baseDe || {} : state.base;
+  let g = null;
+  if (state.current && has(state.current.glosses, key)) g = state.current.glosses[key];
+  else if (has(grund, key)) g = grund[key];
+  const bedeutung = g && (deutsch ? g.en : g.de);
+  if (typeof bedeutung !== "string" || bedeutung === "") return null;
+  return { bedeutung, base: g.base || "", pos: g.pos || "", note: g.note || "" };
 });
 
 window.addEventListener("hashchange", route);

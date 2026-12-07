@@ -430,6 +430,7 @@ body {
 .kartenaktion .frage.fehler { color: var(--error); }
 
 /* Hinweis auf übersetzte Texte */
+.badge.sprache,
 .badge.uebersetzt { background: transparent; border: 1px solid var(--border); color: var(--muted); }
 
 /* Lesetext aus den Lernspielen: für welches Kind */
@@ -444,6 +445,11 @@ body {
   background: var(--bg);
 }
 .schalter label { display: flex; align-items: center; gap: 4px; cursor: pointer; line-height: 1.4; }
+.sprachwahl { min-width: 0; }
+.sprachwahl legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; color: var(--muted); font-size: 0.9em; }
+.sprachwahl legend + label { clear: left; }
+.sprachwahl label + label { margin-top: 6px; }
+.schalter input[type="radio"],
 .schalter input[type="checkbox"] { width: 20px; height: 20px; margin: 0 4px 0 0; flex: none; accent-color: var(--accent); }
 .niveauzeile { margin: 10px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .niveauzeile label { display: inline; color: var(--muted); font-size: 0.9em; }
