@@ -184,6 +184,12 @@ function queue_hinzufuegen(mixed $roh): string
     } else {
         throw new ApiFehler('Unbekannte Art von Eintrag.');
     }
+    if (($roh['lang'] ?? null) === 'de' && ($roh['translate'] ?? false) === true) {
+        throw new ApiFehler('Deutsch lesen und ins Englische übertragen geht nicht zugleich.');
+    }
+    if (($roh['lang'] ?? null) === 'de') {
+        $eintrag['lang'] = 'de';
+    }
     if (($roh['translate'] ?? false) === true) {
         $eintrag['translate'] = true;
         $eintrag['sourceLang'] = 'Deutschen';
@@ -500,6 +506,9 @@ function cli(array $args): int
                     echo "entfernt: $name\n";
                 }
                 return 0;
+            case 'queue-add':
+                echo queue_hinzufuegen(json_decode((string) stream_get_contents(STDIN), true)), "\n";
+                return 0;
             case 'text-put':
                 $eingabe = json_decode((string) stream_get_contents(STDIN), true);
                 if (!is_array($eingabe['text'] ?? null) || !is_array($eingabe['entry'] ?? null)) {
@@ -526,7 +535,7 @@ function cli(array $args): int
                 echo import_token(), "\n";
                 return 0;
             default:
-                fwrite(STDERR, "Aufruf: api.php queue-list | queue-clear <datei>…|--all | text-put | text-list | text-get <id> | text-delete <id> | import-token\n");
+                fwrite(STDERR, "Aufruf: api.php queue-list | queue-add | queue-clear <datei>…|--all | text-put | text-list | text-get <id> | text-delete <id> | import-token\n");
                 return 2;
         }
     } catch (ApiFehler $e) {

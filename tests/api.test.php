@@ -80,6 +80,30 @@ pruefe('Kurzer Text abgelehnt', wirft(fn() => queue_hinzufuegen(['kind' => 'text
 pruefe('Keine Adresse abgelehnt', wirft(fn() => queue_hinzufuegen(['kind' => 'url', 'url' => 'javascript:alert(1)'])));
 pruefe('Unbekannte Art abgelehnt', wirft(fn() => queue_hinzufuegen(['kind' => 'delete', 'id' => 'x'])));
 pruefe('Kein Objekt abgelehnt', wirft(fn() => queue_hinzufuegen('text')));
+
+// Deutsche Texte zum Lesen auf Deutsch
+$de = queue_hinzufuegen(['kind' => 'text', 'body' => str_repeat('Wort ', 20), 'lang' => 'de']);
+$t = json_lesen("$tmp/queue/$de");
+pruefe('Deutsch lesen: lang de, kein translate', ($t['lang'] ?? null) === 'de' && !isset($t['translate']));
+$fr = queue_hinzufuegen(['kind' => 'text', 'body' => str_repeat('Wort ', 20), 'lang' => 'fr']);
+pruefe('Andere Sprache wird ignoriert', !array_key_exists('lang', json_lesen("$tmp/queue/$fr")));
+pruefe('Deutsch lesen und übertragen zugleich abgelehnt',
+    wirft(fn() => queue_hinzufuegen(['kind' => 'text', 'body' => str_repeat('Wort ', 20), 'lang' => 'de', 'translate' => true])));
+queue_loeschen($de);
+queue_loeschen($fr);
+
+// Kommandozeile: queue-add liest JSON von stdin
+$proc = proc_open([PHP_BINARY, __DIR__ . '/../docs/api.php', 'queue-add'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes,
+    null, ['EL_DATEN' => $tmp] + getenv());
+fwrite($pipes[0], json_encode(['kind' => 'text', 'body' => str_repeat('Wort ', 20), 'lang' => 'de']));
+fclose($pipes[0]);
+$aus = trim((string) stream_get_contents($pipes[1]));
+$code = proc_close($proc);
+pruefe('queue-add: Exit 0, Dateiname ausgegeben, Eintrag mit lang de',
+    $code === 0 && preg_match(DATEI_RE, $aus) === 1 && (json_lesen("$tmp/queue/$aus")['lang'] ?? null) === 'de');
+if ($code === 0 && preg_match(DATEI_RE, $aus) === 1) {
+    queue_loeschen($aus);
+}
 pruefe('Ungültiger Dateiname beim Löschen abgelehnt', wirft(fn() => queue_loeschen('../index.json')));
 queue_loeschen($url);
 pruefe('Eintrag gelöscht', array_column(queue_liste(), 'file') === [$txt]);
