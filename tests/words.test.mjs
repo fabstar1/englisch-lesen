@@ -41,3 +41,14 @@ test("words: Textausgabe eine Zeile pro Wort", () => {
 test("words: ohne Datei Exit-Code 2", () => {
   assert.throws(() => run(), (e) => e.status === 2);
 });
+
+test("words: deutscher Text nimmt die deutsche Grundliste", () => {
+  const dir = mkdtempSync(join(tmpdir(), "words-"));
+  const file = join(dir, "2026-12-07-de.json");
+  writeFileSync(file, JSON.stringify({
+    id: "2026-12-07-de", lang: "de", title: "De", author: "", source: "", addedAt: "2026-12-07", level: "A2", summary: "Test.",
+    paragraphs: [{ type: "p", text: "Wir treffen morgen eine Entscheidung." }],
+    glosses: {}, stellen: [],
+  }));
+  assert.deepEqual(JSON.parse(run(file, "--json")), ["entscheidung", "treffen"]);
+});

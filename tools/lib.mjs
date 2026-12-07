@@ -21,6 +21,7 @@ export function paths(root = ROOT) {
     root,
     library: join(root, "library"),
     baseWords: join(root, "docs", "base-words.json"),
+    baseWordsDe: join(root, "docs", "base-words-de.json"),
   };
 }
 
@@ -33,8 +34,10 @@ export function writeJson(file, obj, { pretty = true } = {}) {
   writeFileSync(file, (pretty ? JSON.stringify(obj, null, 2) : JSON.stringify(obj)) + "\n");
 }
 
-export function loadBaseWords(root = ROOT) {
-  return readJson(paths(root).baseWords);
+/** Grundliste je Sprache: base-words.json (englische Wörter) oder base-words-de.json (deutsche Wörter). */
+export function loadBaseWords(root = ROOT, lang = "en") {
+  const p = paths(root);
+  return readJson(lang === "de" ? p.baseWordsDe : p.baseWords);
 }
 
 /** Eigene Eigenschaft vorhanden (schützt vor Prototyp-Schlüsseln wie "constructor"). */

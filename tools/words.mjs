@@ -1,6 +1,6 @@
 // Gibt die Wortschlüssel eines Textes aus, die noch keinen Eintrag haben.
 // Aufruf: node tools/words.mjs <library-datei> [--all] [--chunk N] [--json]
-import { readJson, loadBaseWords, chunk, has } from "./lib.mjs";
+import { readJson, loadBaseWords, chunk, has, textLang, ROOT } from "./lib.mjs";
 import { keysOf } from "../docs/tokenizer.js";
 
 const args = process.argv.slice(2);
@@ -15,7 +15,7 @@ const chunkIndex = args.indexOf("--chunk");
 const size = chunkIndex >= 0 ? Number(args[chunkIndex + 1]) : 0;
 
 const text = readJson(file);
-const base = all ? {} : loadBaseWords();
+const base = all ? {} : loadBaseWords(ROOT, textLang(text));
 const glosses = text.glosses || {};
 const keys = keysOf(text.paragraphs).filter((k) => !has(glosses, k) && !has(base, k));
 const blocks = size > 0 ? chunk(keys, size) : null;

@@ -50,3 +50,19 @@ test("validate: Wendung ohne Vorkommen ist nur Warnung", () => {
 test("validate: ohne Datei Exit 2", () => {
   assert.equal(run().status, 2);
 });
+
+test("validate: deutscher Text mit ungültiger Stelle ist gültig, aber mit Warnung", () => {
+  const file = fixtureFile({
+    lang: "de",
+    paragraphs: [{ type: "p", text: "Wir treffen morgen eine Entscheidung." }],
+    glosses: {
+      treffen: { en: "to meet", pos: "Verb" }, entscheidung: { en: "decision", pos: "Substantiv" },
+      "eine entscheidung treffen": { en: "to make a decision", pos: "Wendung" },
+    },
+    stellen: [{ key: "eine entscheidung treffen", p: 1, stelle: "Wir [[treffen]] heute [[eine Entscheidung]]" }],
+  });
+  const r = run(file);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Warnung: ungültige Stellen \(1\)/);
+  assert.match(r.stderr, /1 eine entscheidung treffen: nicht gefunden/);
+});
