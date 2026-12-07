@@ -535,6 +535,25 @@ pruefe('Deutsch, falsche Stelle: Stelle und Wendung entfernt',
 pruefe('Deutsch, falsche Stelle: genau eine Nachbesserung (3 Läufe)', $aufrufe_gezaehlt === 3);
 pruefe('Deutsch, falsche Stelle: Runde 1 protokolliert', (bool) array_filter($protokoll, fn($z) => str_contains($z, 'Runde 1')));
 
+// Abschlussprüfung: Nachbesserung von Stellen gelingt, auch bei trennbaren Verben (Schlüssel ohne Leerzeichen)
+foreach ([['deutsch-verb', 'verb-nachbessern', 'aufstehen'], ['deutsch', 'wendung-nachbessern', 'eine entscheidung treffen'],
+    ['deutsch', 'nachbessern-unsauber', 'eine entscheidung treffen']] as [$anfang, $weiter, $key]) {
+    alles_leeren();
+    $e = neuer_eintrag(['lang' => 'de']);
+    lauf($anfang, $weiter);
+    $t = json_lesen(daten() . '/texts/2026-12-04-die-entscheidung.json');
+    pruefe("Nachbessern gelingt ($weiter): Wendung $key mit korrigierter Stelle behalten",
+        is_array($t) && isset($t['glosses'][$key]) && count($t['stellen'] ?? []) === 1 && ($t['lang'] ?? null) === 'de');
+}
+
+// Abschlussprüfung: Stellen gehen erst in der letzten Nachbesserung kaputt, der Text scheitert trotzdem nicht
+alles_leeren();
+$e = neuer_eintrag(['lang' => 'de']);
+lauf('deutsch', 'spaet-kaputt');
+$t = json_lesen(daten() . '/texts/2026-12-04-die-entscheidung.json');
+pruefe('Spät kaputte Stelle: Text in der Bibliothek, gültige Stelle bleibt',
+    is_array($t) && count($t['stellen'] ?? []) === 1 && isset($t['glosses']['eine entscheidung treffen']));
+
 // Englischer Eintrag: lang und stellen von Claude werden entfernt
 alles_leeren();
 $e = neuer_eintrag();

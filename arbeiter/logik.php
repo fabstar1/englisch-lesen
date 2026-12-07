@@ -334,6 +334,23 @@ function teile_einlesen(array $text, string $ordner): array
     return $text;
 }
 
+/**
+ * Die Sprache bestimmt der Eintrag, nicht Claude: in jeder Runde lang und stellen erzwingen. Falsch geformte Stellen
+ * fallen still weg (wie in teile_einlesen), damit eine einzelne Stelle nie einen Text scheitern lässt.
+ */
+function sprache_erzwingen(array $text, string $lang): array
+{
+    if ($lang !== 'de') {
+        unset($text['lang'], $text['stellen']);
+        return $text;
+    }
+    $text['lang'] = 'de';
+    $st = $text['stellen'] ?? [];
+    $text['stellen'] = array_values(array_filter(is_array($st) && array_is_list($st) ? $st : [], fn($s) => is_array($s)
+        && is_string($s['key'] ?? null) && is_int($s['p'] ?? null) && $s['p'] >= 1 && is_string($s['stelle'] ?? null)));
+    return $text;
+}
+
 /** Vor dem Ablegen: ungültige Stellen entfernen, dann Wendungen ohne gültige Stelle und überzählige Einträge. */
 function stellen_bereinigen(array $text, array $befund): array
 {
@@ -455,13 +472,6 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
     if (!is_array($text)) {
         return eintrag_fehler($eintrag, 'Claude hat keinen Text geschrieben.');
     }
-    // Die Sprache bestimmt der Eintrag, nicht Claude
-    if ($lang === 'de') {
-        $text['lang'] = 'de';
-        $text['stellen'] ??= [];
-    } else {
-        unset($text['lang'], $text['stellen']);
-    }
     $id = text_id(is_string($text['title'] ?? null) ? $text['title'] : '', $heute, text_ids());
     $protokoll("  Text „" . kurz((string) ($text['title'] ?? ''), 80) . "“ als $id");
 
@@ -469,15 +479,21 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
     for ($runde = 0; ; $runde++) {
         $text['id'] = $id;
         $text['addedAt'] = $heute;
+        $text = sprache_erzwingen($text, $lang);
         $text = teile_einlesen($text, $ordner);
         $befund = pr_pruefen($text, $grund);
-        // Deutsch: Wendungen ohne Stelle bleiben bis zum Schluss, damit eine nachgelieferte Stelle ihren Eintrag findet
-        foreach ([...$befund['ueberzaehlig'], ...($lang === 'de' ? [] : $befund['wendungen_ohne'])] as $k) {
+        // Deutsch: Wendungen ohne gültige Stelle bleiben bis zum Schluss, damit eine nachgebesserte Stelle ihren Eintrag
+        // findet. Das gilt auch für Schlüssel ohne Leerzeichen wie „aufstehen“, auf die eine (noch ungültige) Stelle verweist.
+        $verwiesen = $lang === 'de' ? array_column($text['stellen'], 'key') : [];
+        $ohne_stelle = $lang === 'de'
+            ? [...$befund['wendungen_ohne'], ...array_values(array_intersect($befund['ueberzaehlig'], $verwiesen))]
+            : [];
+        foreach ([...array_diff($befund['ueberzaehlig'], $verwiesen), ...($lang === 'de' ? [] : $befund['wendungen_ohne'])] as $k) {
             unset($text['glosses'][$k]);
         }
         $weich = $lang === 'de' ? [
             ...array_map(fn($u) => 'Stelle ' . ($u['index'] + 1) . " ({$u['key']}): {$u['grund']}", $befund['stellen_ungueltig']),
-            ...array_map(fn($k) => "Wendung ohne gültige Stelle: $k", $befund['wendungen_ohne']),
+            ...array_map(fn($k) => "Wendung ohne gültige Stelle: $k", $ohne_stelle),
         ] : [];
         $fehlend = $befund['fehlend'];
         if ($befund['fehler'] !== [] && fehlende_trotz_fehlern($text)) {
@@ -488,7 +504,8 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
             ));
         }
         $maengel = [...$befund['fehler'], ...($befund['fehler'] === [] ? pr_steuerzeichen_fehler($text) : [])];
-        if ($maengel === [] && $fehlend === [] && ($weich === [] || $stellen_nachgebessert)) {
+        // Mängel an Stellen allein lassen einen Text nie scheitern: nach ihrer Nachbesserung oder in der letzten Runde bereinigen
+        if ($maengel === [] && $fehlend === [] && ($weich === [] || $stellen_nachgebessert || $runde > NACHBESSERUNGEN)) {
             if ($weich !== []) {
                 $protokoll('  Stellen bereinigt: ' . kurz(implode('; ', $weich), 200));
                 $text = stellen_bereinigen($text, $befund);
