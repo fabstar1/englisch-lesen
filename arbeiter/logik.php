@@ -6,7 +6,11 @@ declare(strict_types=1);
    Ein Eintrag läuft so: Lauf 1 von Claude beschafft den Text und schreibt text.json (oder fehler.txt). Der Arbeiter
    berechnet die Wörter ohne Übersetzung und gibt sie als woerter.json vor; Lauf 2 (gleiche Sitzung) übersetzt sie nach
    teile/<n>.json. Danach prüft der Arbeiter; fehlt noch etwas, bessert Claude höchstens zweimal nach. Erst ein
-   geprüfter Text kommt in die Bibliothek. */
+   geprüfter Text kommt in die Bibliothek.
+
+   Deutsche Einträge (lang de) werden auf Deutsch gelesen: Einträge mit en statt de, dazu Stellen für Wendungen
+   (teile/stellen*.json). Mängel an Stellen lösen höchstens eine Nachbesserung aus; was danach ungültig bleibt,
+   entfernt der Arbeiter, statt den Text scheitern zu lassen. */
 
 const CLAUDE_WERKZEUGE = 'Read,Write,Edit,Glob,Grep,WebFetch,Agent';
 const CLAUDE_MODELL = 'opus';
@@ -176,20 +180,31 @@ function beschaffen_prompt(array $eintrag, bool $mit_seite = false): string
         $zeilen[] = 'Der Eintrag verlangt, den deutschen Text zuerst ins Englische zu übertragen. Zielniveau: '
             . ($eintrag['targetLevel'] ?? 'B2') . '.';
     }
+    if (($eintrag['lang'] ?? null) === 'de') {
+        $zeilen[] = 'Der Eintrag ist ein deutscher Text zum Lesen auf Deutsch (Abschnitt „Deutsche Texte“ der Anweisungen). '
+            . 'Nicht übersetzen; text.json mit "lang": "de" und "stellen": [].';
+    }
     $zeilen[] = 'Antworte am Ende nur mit dem Titel.';
     return implode("\n", $zeilen);
 }
 
-function uebersetzen_prompt(int $bloecke, array $maengel, int $runde): string
+function uebersetzen_prompt(int $bloecke, array $maengel, int $runde, string $lang = 'en'): string
 {
-    $zeilen = [$runde === 0 ? 'Schritt 2 der Anweisungen: Übersetze die Wörter.' : "Nachbesserung $runde von " . NACHBESSERUNGEN . ': Die Prüfung hat Mängel gefunden.'];
+    $de = $lang === 'de';
+    $zeilen = [$runde === 0
+        ? ($de ? 'Abschnitt „Deutsche Texte“ der Anweisungen: Übersetze die deutschen Wörter ins Englische.' : 'Schritt 2 der Anweisungen: Übersetze die Wörter.')
+        : "Nachbesserung $runde von " . NACHBESSERUNGEN . ': Die Prüfung hat Mängel gefunden.'];
     if ($bloecke === 1) {
-        $zeilen[] = 'woerter.json enthält einen Block mit Wortschlüsseln ohne Übersetzung. Übersetze sie selbst und schreibe teile/1.json.';
+        $zeilen[] = 'woerter.json enthält einen Block mit Wortschlüsseln ohne Übersetzung. Übersetze sie selbst'
+            . ($de ? ' ins Englische' : '') . ' und schreibe teile/1.json.';
     } elseif ($bloecke > 1) {
-        $zeilen[] = "woerter.json enthält $bloecke Blöcke mit Wortschlüsseln ohne Übersetzung. Starte je Block einen Unteragenten, alle parallel, mit dem Prompt aus den Anweisungen; Block n schreibt teile/n.json.";
+        $zeilen[] = "woerter.json enthält $bloecke Blöcke mit Wortschlüsseln ohne Übersetzung. Starte je Block einen Unteragenten, alle parallel, mit dem "
+            . ($de ? 'deutschen Unteragenten-Prompt aus dem Abschnitt „Deutsche Texte“' : 'Prompt aus den Anweisungen') . '; Block n schreibt teile/n.json.';
     }
     if ($runde === 0) {
-        $zeilen[] = 'Schreibe außerdem die Wendungen des Textes nach teile/wendungen.json.';
+        $zeilen[] = $de
+            ? 'Schreibe außerdem die Wendungen nach teile/wendungen.json und ihre Stellen nach teile/stellen.json (Abschnitt „Deutsche Texte“).'
+            : 'Schreibe außerdem die Wendungen des Textes nach teile/wendungen.json.';
     }
     if ($maengel !== []) {
         $zeilen[] = "Behebe außerdem in text.json:\n- " . implode("\n- ", array_slice($maengel, 0, 50));
@@ -274,24 +289,61 @@ function arbeit_aufraeumen(): void
     }
 }
 
-/** Übersetzungen aus teile/*.json in den Text holen (Schlüssel normalisiert, spätere Teile gewinnen), Teile löschen. */
+/** Schlüssel normalisieren wie tools/merge.mjs. */
+function teil_schluessel(string $k): string
+{
+    return (string) preg_replace('/\s+/u', ' ', pr_schluessel(pr_trim($k)));
+}
+
+/**
+ * Übersetzungen aus teile/*.json in den Text holen (Schlüssel normalisiert, spätere Teile gewinnen), Teile löschen.
+ * teile/stellen*.json sind Listen von Stellen: an $text['stellen'] anhängen, genau gleiche überspringen.
+ */
 function teile_einlesen(array $text, string $ordner): array
 {
     $g = is_array($text['glosses'] ?? null) ? $text['glosses'] : [];
+    $feld = pr_sprache($text) === 'de' ? 'en' : 'de';
     $s = fn($x) => is_string($x) ? $x : '';
     $dateien = glob("$ordner/teile/*.json") ?: [];
     sort($dateien);
     foreach ($dateien as $d) {
         $teil = json_lesen($d);
+        if (str_starts_with(basename($d), 'stellen')) {
+            $text['stellen'] = is_array($text['stellen'] ?? null) ? $text['stellen'] : [];
+            foreach (is_array($teil) && array_is_list($teil) ? $teil : [] as $st) {
+                if (!is_array($st) || !is_string($st['key'] ?? null) || !is_int($st['p'] ?? null) || !is_string($st['stelle'] ?? null)) {
+                    continue;
+                }
+                $neu = ['key' => teil_schluessel($st['key']), 'p' => $st['p'], 'stelle' => $st['stelle']];
+                if (!in_array($neu, $text['stellen'], true)) {
+                    $text['stellen'][] = $neu;
+                }
+            }
+            unlink($d);
+            continue;
+        }
         foreach (is_array($teil) ? $teil : [] as $k => $v) {
-            $k = (string) preg_replace('/\s+/u', ' ', pr_schluessel(pr_trim((string) $k)));
+            $k = teil_schluessel((string) $k);
             if (is_array($v) && $k !== '') {
-                $g[$k] = ['de' => trim($s($v['de'] ?? '')), 'base' => $s($v['base'] ?? ''), 'pos' => $s($v['pos'] ?? ''), 'note' => $s($v['note'] ?? '')];
+                $g[$k] = [$feld => trim($s($v[$feld] ?? '')), 'base' => $s($v['base'] ?? ''), 'pos' => $s($v['pos'] ?? ''), 'note' => $s($v['note'] ?? '')];
             }
         }
         unlink($d);
     }
     $text['glosses'] = $g;
+    return $text;
+}
+
+/** Vor dem Ablegen: ungültige Stellen entfernen, dann Wendungen ohne gültige Stelle und überzählige Einträge. */
+function stellen_bereinigen(array $text, array $befund): array
+{
+    $weg = array_column($befund['stellen_ungueltig'], 'index');
+    $text['stellen'] = array_values(array_filter($text['stellen'] ?? [], fn($i) => !in_array($i, $weg, true), ARRAY_FILTER_USE_KEY));
+    // Ohne die ungültigen Stellen neu prüfen: ein Schlüssel kann dadurch seine letzte Stelle verloren haben
+    $neu = pr_pruefen($text, []);
+    foreach ([...$neu['wendungen_ohne'], ...$neu['ueberzaehlig']] as $k) {
+        unset($text['glosses'][$k]);
+    }
     return $text;
 }
 
@@ -351,8 +403,10 @@ function lauf_ende(array $eintrag, string $art, array $lauf, int $jetzt): string
  * Bearbeitet einen Eintrag, der schon auf „arbeit“ steht. Liefert 'ok', 'fehler', 'limit', 'anmeldung' oder 'verworfen'.
  * $ausfuehren hat die Signatur von claude_ausfuehren (Tests geben die Attrappe hinein), $laden die von seite_holen.
  */
-function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, array $grund, callable $protokoll, callable $laden): string
+function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, array $grundlisten, callable $protokoll, callable $laden): string
 {
+    $lang = ($eintrag['lang'] ?? null) === 'de' ? 'de' : 'en';
+    $grund = $grundlisten[$lang];
     $ordner = daten() . '/arbeit/' . basename($eintrag['file'], '.json');
     ordner_loeschen($ordner);
     mkdir("$ordner/teile", 0700, true);
@@ -401,17 +455,30 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
     if (!is_array($text)) {
         return eintrag_fehler($eintrag, 'Claude hat keinen Text geschrieben.');
     }
+    // Die Sprache bestimmt der Eintrag, nicht Claude
+    if ($lang === 'de') {
+        $text['lang'] = 'de';
+        $text['stellen'] ??= [];
+    } else {
+        unset($text['lang'], $text['stellen']);
+    }
     $id = text_id(is_string($text['title'] ?? null) ? $text['title'] : '', $heute, text_ids());
     $protokoll("  Text „" . kurz((string) ($text['title'] ?? ''), 80) . "“ als $id");
 
+    $stellen_nachgebessert = false; // Mängel an Stellen bekommen genau eine Nachbesserung
     for ($runde = 0; ; $runde++) {
         $text['id'] = $id;
         $text['addedAt'] = $heute;
         $text = teile_einlesen($text, $ordner);
         $befund = pr_pruefen($text, $grund);
-        foreach ([...$befund['ueberzaehlig'], ...$befund['wendungen_ohne']] as $k) {
+        // Deutsch: Wendungen ohne Stelle bleiben bis zum Schluss, damit eine nachgelieferte Stelle ihren Eintrag findet
+        foreach ([...$befund['ueberzaehlig'], ...($lang === 'de' ? [] : $befund['wendungen_ohne'])] as $k) {
             unset($text['glosses'][$k]);
         }
+        $weich = $lang === 'de' ? [
+            ...array_map(fn($u) => 'Stelle ' . ($u['index'] + 1) . " ({$u['key']}): {$u['grund']}", $befund['stellen_ungueltig']),
+            ...array_map(fn($k) => "Wendung ohne gültige Stelle: $k", $befund['wendungen_ohne']),
+        ] : [];
         $fehlend = $befund['fehlend'];
         if ($befund['fehler'] !== [] && fehlende_trotz_fehlern($text)) {
             // Schemafehler: die Wortliste trotzdem berechnen, damit die Übersetzungsrunde nicht verloren geht
@@ -421,8 +488,16 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
             ));
         }
         $maengel = [...$befund['fehler'], ...($befund['fehler'] === [] ? pr_steuerzeichen_fehler($text) : [])];
-        if ($maengel === [] && $fehlend === []) {
+        if ($maengel === [] && $fehlend === [] && ($weich === [] || $stellen_nachgebessert)) {
+            if ($weich !== []) {
+                $protokoll('  Stellen bereinigt: ' . kurz(implode('; ', $weich), 200));
+                $text = stellen_bereinigen($text, $befund);
+            }
             break;
+        }
+        if ($weich !== [] && !$stellen_nachgebessert) {
+            $maengel = [...$maengel, ...$weich];
+            $stellen_nachgebessert = true;
         }
         if ($runde > NACHBESSERUNGEN) {
             return eintrag_fehler($eintrag, 'Der Text bestand die Prüfung nicht: ' . count($maengel) . ' Fehler, '
@@ -432,7 +507,7 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
         json_schreiben("$ordner/text.json", als_json_text($text));
         $bloecke = array_chunk($fehlend, BLOCK_GROESSE);
         json_schreiben("$ordner/woerter.json", $bloecke);
-        $lauf = $los(uebersetzen_prompt(count($bloecke), $maengel, $runde), $sitzung);
+        $lauf = $los(uebersetzen_prompt(count($bloecke), $maengel, $runde, $lang), $sitzung);
         if ($lauf['verworfen']) {
             ordner_loeschen($ordner);
             return 'verworfen';
@@ -465,7 +540,7 @@ function eintrag_bearbeiten(array $eintrag, callable $ausfuehren, int $jetzt, ar
 // ---------------------------------------------------------------- Hauptschleife
 
 /** Arbeitet Einträge ab, bis keiner offen ist, die Tagesgrenze oder Laufzeit erreicht ist oder Claude nicht kann. */
-function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $protokoll, callable $laden): void
+function arbeiten(callable $ausfuehren, callable $uhr, array $grundlisten, callable $protokoll, callable $laden): void
 {
     arbeit_aufraeumen();
     $start = $uhr();
@@ -503,7 +578,7 @@ function arbeiten(callable $ausfuehren, callable $uhr, array $grund, callable $p
         zustand_schreiben($z);
         $protokoll("Beginne {$e['file']} (" . ($e['kind'] === 'url' ? $e['url'] : 'Text') . ')');
         try {
-            $art = eintrag_bearbeiten($e, $ausfuehren, $jetzt, $grund, $protokoll, $laden);
+            $art = eintrag_bearbeiten($e, $ausfuehren, $jetzt, $grundlisten, $protokoll, $laden);
         } catch (Throwable $t) {
             $art = eintrag_fehler($e, 'Interner Fehler: ' . $t->getMessage());
         }

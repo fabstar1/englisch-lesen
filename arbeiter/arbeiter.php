@@ -108,9 +108,13 @@ try {
     protokoll($t->getMessage());
     exit(1);
 }
-$grund = json_lesen(dirname($api) . '/base-words.json');
-if (!is_array($grund)) {
-    protokoll('base-words.json fehlt neben api.php');
-    exit(1);
+// Grundlisten je Sprache: englische Wörter (base-words.json), deutsche Wörter (base-words-de.json)
+$grundlisten = [];
+foreach (['en' => 'base-words.json', 'de' => 'base-words-de.json'] as $lang => $datei) {
+    $grundlisten[$lang] = json_lesen(dirname($api) . "/$datei");
+    if (!is_array($grundlisten[$lang])) {
+        protokoll("$datei fehlt neben api.php");
+        exit(1);
+    }
 }
-arbeiten('claude_ausfuehren', 'time', $grund, 'protokoll', 'seite_holen');
+arbeiten('claude_ausfuehren', 'time', $grundlisten, 'protokoll', 'seite_holen');

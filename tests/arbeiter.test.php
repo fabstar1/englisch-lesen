@@ -20,7 +20,7 @@ function pruefe(string $name, bool $ok): void
     }
 }
 
-const GRUND = ['the' => ['de' => 'der, die, das']];
+const GRUND = ['en' => ['the' => ['de' => 'der, die, das']], 'de' => ['wir' => ['en' => 'we']]];
 $JETZT = mktime(12, 0, 0, 12, 4, 2026);
 $protokoll = [];
 
@@ -38,12 +38,12 @@ function kein_netz(string $url): array
     return ['ok' => false, 'text' => '', 'grund' => 'Test ohne Netz'];
 }
 
-function neuer_eintrag(): string
+function neuer_eintrag(array $extra = []): string
 {
     static $n = 0;
     $n++;
     $datei = sprintf('20261204T1200%02d-%04x.json', $n, $n);
-    json_schreiben(daten() . "/queue/$datei", ['v' => 1, 'kind' => 'url', 'addedAt' => '2026-12-04T11:00:00Z', 'url' => "https://example.org/$n"]);
+    json_schreiben(daten() . "/queue/$datei", ['v' => 1, 'kind' => 'url', 'addedAt' => '2026-12-04T11:00:00Z', 'url' => "https://example.org/$n"] + $extra);
     return $datei;
 }
 
@@ -109,7 +109,7 @@ alles_leeren();
 $e = neuer_eintrag();
 putenv('ATTRAPPE=ok');
 putenv('ATTRAPPE_WEITER=ok');
-$alle_grund = ['the' => ['de' => 'der, die, das'], 'cat' => ['de' => 'Katze'], 'sat' => ['de' => 'saß']];
+$alle_grund = ['en' => ['the' => ['de' => 'der, die, das'], 'cat' => ['de' => 'Katze'], 'sat' => ['de' => 'saß']], 'de' => []];
 $art = eintrag_bearbeiten(queue_eintrag($e), 'attrappe', $JETZT, $alle_grund, fn() => null, 'kein_netz');
 $roh = (string) @file_get_contents(daten() . '/texts/2026-12-04-the-cat.json');
 pruefe('Leere Übersetzungen: als Objekt {} gespeichert', $art === 'ok' && str_contains($roh, '"glosses":{}'));
@@ -503,6 +503,49 @@ pruefe('Slug', text_slug('Ärger über „Claude“ & Co.!') === 'aerger-ueber-c
 pruefe('Slug leer', text_slug('„“') === 'text');
 pruefe('Slug höchstens 40 Zeichen', strlen(text_slug(str_repeat('word ', 20))) <= 40);
 pruefe('Id mit Zähler', text_id('The Cat', '2026-12-04', ['2026-12-04-the-cat', '2026-12-04-the-cat-2']) === '2026-12-04-the-cat-3');
+
+// Deutsche Texte: Einträge mit en, Stellen, eine Nachbesserung für Stellen
+alles_leeren();
+$protokoll = [];
+$e = neuer_eintrag(['lang' => 'de']);
+lauf('deutsch', 'stellen');
+$t = json_lesen(daten() . '/texts/2026-12-04-die-entscheidung.json');
+pruefe('Deutsch: Text liegt in der Bibliothek mit lang de',
+    is_array($t) && ($t['lang'] ?? null) === 'de' && ($t['glosses']['treffen']['en'] ?? null) === 'en-treffen');
+pruefe('Deutsch: Grundwort „wir“ aus der deutschen Liste nicht übersetzt', is_array($t) && !isset($t['glosses']['wir']));
+pruefe('Deutsch: Stelle und Wendung gespeichert', is_array($t) && count($t['stellen'] ?? []) === 1 && isset($t['glosses']['eine entscheidung treffen']));
+pruefe('Deutsch: Index-Eintrag mit lang de', (index_eintrag('2026-12-04-die-entscheidung')['lang'] ?? null) === 'de');
+pruefe('Deutsch: zwei Läufe (beschaffen, übersetzen)', queue_eintrag($e) === null);
+
+alles_leeren();
+$protokoll = [];
+$e = neuer_eintrag(['lang' => 'de']);
+putenv('ATTRAPPE=deutsch');
+putenv('ATTRAPPE_WEITER=stellen-falsch');
+$aufrufe_gezaehlt = 0;
+$zaehlend = function (array $befehl, string $ordner) use (&$aufrufe_gezaehlt): array {
+    $aufrufe_gezaehlt++;
+    return attrappe($befehl, $ordner);
+};
+$art = eintrag_bearbeiten(queue_eintrag($e), $zaehlend, $JETZT, GRUND, function (string $z) use (&$protokoll) { $protokoll[] = $z; }, 'kein_netz');
+$t = json_lesen(daten() . '/texts/2026-12-04-die-entscheidung.json');
+pruefe('Deutsch, falsche Stelle: Text trotzdem in der Bibliothek', $art === 'ok' && is_array($t));
+pruefe('Deutsch, falsche Stelle: Stelle und Wendung entfernt',
+    is_array($t) && ($t['stellen'] ?? null) === [] && !isset($t['glosses']['eine entscheidung treffen']));
+pruefe('Deutsch, falsche Stelle: genau eine Nachbesserung (3 Läufe)', $aufrufe_gezaehlt === 3);
+pruefe('Deutsch, falsche Stelle: Runde 1 protokolliert', (bool) array_filter($protokoll, fn($z) => str_contains($z, 'Runde 1')));
+
+// Englischer Eintrag: lang und stellen von Claude werden entfernt
+alles_leeren();
+$e = neuer_eintrag();
+lauf('ok');
+$t = json_lesen(daten() . '/texts/2026-12-04-the-cat.json');
+pruefe('Englisch: kein lang, keine stellen', is_array($t) && !isset($t['lang']) && !isset($t['stellen']));
+
+// Prompts
+pruefe('Übersetzen-Prompt deutsch nennt teile/stellen.json', str_contains(uebersetzen_prompt(1, [], 0, 'de'), 'teile/stellen.json'));
+pruefe('Übersetzen-Prompt englisch ohne Stellen', !str_contains(uebersetzen_prompt(1, [], 0), 'stellen'));
+pruefe('Beschaffen-Prompt deutsch verlangt lang de', str_contains(beschaffen_prompt(['lang' => 'de', 'kind' => 'text']), '"lang": "de"'));
 
 alles_leeren();
 echo $fehler ? "$fehler Fehler\n" : "Alle Tests bestanden\n";
