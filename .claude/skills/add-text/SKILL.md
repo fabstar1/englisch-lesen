@@ -1,11 +1,11 @@
 ---
 name: add-text
-description: Legt einen Text für den Reader an (aus URL, Datei oder eingefügtem Text), übersetzt jedes Wort im Kontext ins Deutsche, prüft und veröffentlicht ihn auf dem Server. Deutsche Quellen werden zuvor ins Englische übertragen. Ohne Argument wird die Warteschlange vom Handy abgearbeitet. Nutzen, wenn der Nutzer einen Text hinzufügen, importieren oder übersetzen lassen will.
+description: Legt einen Text für den Reader an (aus URL, Datei oder eingefügtem Text), übersetzt jedes Wort im Kontext ins Deutsche, prüft und veröffentlicht ihn auf dem Server. Deutsche Quellen werden entweder auf Deutsch gelesen (englische Bedeutung beim Antippen) oder zuvor ins Englische übertragen. Ohne Argument wird die Warteschlange vom Handy abgearbeitet. Nutzen, wenn der Nutzer einen Text hinzufügen, importieren oder übersetzen lassen will.
 ---
 
 # Text hinzufügen
 
-Eingabe (Argument oder Nachricht des Nutzers): eine URL, ein Dateipfad oder direkt eingefügter Text, auf Englisch oder auf Deutsch. Ist die Quelle deutsch, wird sie zuerst ins Englische übertragen (siehe „Deutsche Quellen"); bei einer deutschen Quelle ohne ausdrückliche Ansage einmal kurz nachfragen, ob übersetzt werden soll und auf welchem Niveau. Alle Befehle aus dem Projektstamm ausführen. Datum = heute als JJJJ-MM-TT.
+Eingabe (Argument oder Nachricht des Nutzers): eine URL, ein Dateipfad oder direkt eingefügter Text, auf Englisch oder auf Deutsch. Ist die Quelle deutsch, gibt es zwei Wege: auf Deutsch lesen, mit englischer Bedeutung beim Antippen (siehe „Deutsche Texte lesen"), oder zuerst ins Englische übertragen (siehe „Deutsche Quellen"). Bei einer deutschen Quelle ohne ausdrückliche Ansage einmal kurz nachfragen, welcher Weg, und beim Übertragen auf welchem Niveau. Alle Befehle aus dem Projektstamm ausführen. Datum = heute als JJJJ-MM-TT.
 
 **Ohne Argument: die Warteschlange abarbeiten** (siehe unten). Nur wenn die Warteschlange leer ist und kein Argument kam, nachfragen, was hinzugefügt werden soll.
 
@@ -20,6 +20,7 @@ Die Seite legt unterwegs Links und Texte in der Warteschlange auf dem Server ab 
    - `kind: "url"` wie eine URL behandeln (Schritt 1 „Beschaffen").
    - `kind: "text"` wie eingefügten Text behandeln. `title` als Titel nehmen; ist er leer, einen passenden aus dem Inhalt bilden. `body` sind die Absätze, getrennt durch Leerzeilen.
    - **Ist `translate` gesetzt, zuerst ins Englische übertragen** (siehe „Deutsche Quellen" unten), danach normal weiter.
+   - **Ist `lang: "de"` gesetzt, auf Deutsch lesen** (siehe „Deutsche Texte lesen" unten).
    - `addedAt` ist der Zeitpunkt der Erfassung; für `addedAt` im Text trotzdem das heutige Datum verwenden.
    - Sieht ein Eintrag offensichtlich nach einem Versehen aus (ein Satz Fehlermeldung, ein leerer Text, ein Zufallsschnipsel), nicht übersetzen, sondern nachfragen und auf Wunsch mit `node tools/queue.mjs clear <datei>` entfernen.
 3. Nach jedem veröffentlichten Text `node tools/queue.mjs clear <datei>` aufrufen, damit ein Abbruch nicht alles wiederholt.
@@ -84,6 +85,17 @@ Schreibe die Datei PFAD als JSON-Array. Jeder Eintrag: { "type": "p" | "h2" | "q
 ```
 
 Nach dem Zusammenführen prüfen: Hat der englische Text gleich viele Absätze wie der deutsche, und stimmen die Typen überein? Sonst nacharbeiten.
+
+## Deutsche Texte lesen
+
+Verlangt der Nutzer es (`lang: "de"` im Warteschlangen-Eintrag, Wahl „Deutsch lesen“ im Formular, oder er sagt es hier), bleibt der Text deutsch. Er liest ihn auf Deutsch und tippt Wörter an, um die englische Bedeutung zu sehen; er lernt damit englische Vokabeln, besonders Wortkombinationen, wie sie im Satz vorkommen.
+
+Die Regeln für Einträge, Wendungen und Stellen stehen in `arbeiter/anweisungen.md`, Abschnitt „Deutsche Texte“; sie gelten hier genauso. Abweichend vom Ablauf oben:
+
+1. Extrahieren wie üblich, nicht übersetzen. Klartextdatei zusätzlich mit `"lang": "de"` und `"stellen": []`; `level` = Schwierigkeit des deutschen Textes.
+2. `node tools/words.mjs` nimmt bei `lang: "de"` selbst die deutsche Grundliste (`docs/base-words-de.json`).
+3. Teile: Einträge mit `en` statt `de` (deutscher Unteragenten-Prompt in `arbeiter/anweisungen.md`; statt `text.json` bekommt der Unteragent den Pfad `library/<id>.json`). Wendungen nach `library/.parts/<id>/wendungen.json`, ihre Stellen nach `library/.parts/<id>/stellen.json`. `tools/merge.mjs` hängt die Stellen an `stellen` an.
+4. `node tools/validate.mjs` warnt mit „ungültige Stellen“ und „Wendungen nicht im Text“: vor dem Veröffentlichen beheben (Stelle in der Klartextdatei korrigieren oder löschen, Wendung ohne Stelle löschen). Die Nummer in der Warnung zählt ab 1.
 
 ## Format `library/<id>.json`
 

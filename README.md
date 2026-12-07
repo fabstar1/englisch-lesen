@@ -1,6 +1,6 @@
 # Englisch lesen
 
-Englische Texte lesen und jedes Wort antippen: Ein Popup zeigt die deutsche Übersetzung, wie das Wort in diesem Text gemeint ist, dazu Grundform, Wortart und eine kurze Erklärung. Gut lesbar auf Handy, iPad und PC, mit Tag- und Nachtmodus.
+Englische Texte lesen und jedes Wort antippen: Ein Popup zeigt die deutsche Übersetzung, wie das Wort in diesem Text gemeint ist, dazu Grundform, Wortart und eine kurze Erklärung. Umgekehrt geht es auch: Deutsche Texte lesen und antippen, dann zeigt das Popup die englische Bedeutung; Wortkombinationen, deren Teile im Satz auseinanderstehen („Wir **treffen** morgen **eine Entscheidung**“), leuchten zusammen auf. Gut lesbar auf Handy, iPad und PC, mit Tag- und Nachtmodus.
 
 **Adresse:** https://www.stilno.de/englisch-lesen/ (auch `stilno.de/englisch-lesen`). Die Seite liegt auf dem eigenen Server (GEX44, CloudPanel) hinter der PIN-Tür von stilno.de: Wer dort angemeldet ist, sieht die Bibliothek. Ein eigenes Passwort oder eine Verschlüsselung gibt es nicht mehr (bis 2026-12-03 lief die Seite verschlüsselt auf GitHub Pages).
 
@@ -13,6 +13,7 @@ Texte kommen auf zwei Wegen hinein: unterwegs per **+** auf der Seite selbst, od
 - **Die Texte liegen nur auf dem Server**, in `/home/stilno/daten/englisch-lesen/` (außerhalb des Webspaces, ein Deploy berührt sie nie): `texts/<id>.json`, `index.json` (Bibliothek), `queue/` (Einträge vom Handy).
 - `library/` (nicht im Repo) ist die Arbeitskopie in Claude Code: Hier entsteht ein Text, bevor `publish` ihn hochlädt.
 - `arbeiter/` der Arbeiter für die Warteschlange (PHP, auf dem Server in `/home/stilno/englisch-lesen-ki/`, nicht öffentlich). `npm run deploy` lädt ihn mit hoch.
+- `docs/base-words.json` und `docs/base-words-de.json` häufige englische bzw. deutsche Wörter, die kein Text eigens übersetzen muss.
 - `tools/` Skripte, `tests/` Tests, `.claude/skills/add-text/` der Skill, `planning/` alte Spezifikationen (beschreiben noch die GitHub-Fassung).
 
 ## Voraussetzungen am Rechner
@@ -25,7 +26,11 @@ Node 22 oder neuer und SSH-Zugang zum Server als `fab` (Host-Alias `server`, sie
 
 In der Bibliothek oben auf **+** tippen. Dort entweder einen Link einfügen oder einen kopierten Text. Der Eintrag landet in der Warteschlange auf dem Server, und der Arbeiter übersetzt ihn (siehe „Arbeiter auf dem Server“). Bis dahin ist ein eingefügter Text schon lesbar, nur ohne die textspezifischen Übersetzungen.
 
-**Deutsche Artikel auf Englisch lesen:** Haken bei **Quelle ist deutsch, ins Englische übersetzen** setzen und ein Niveau von A2 bis C1 wählen (Voreinstellung B2). Der Artikel wird zuerst ins Englische übertragen und dann Wort für Wort verglost. In der Bibliothek steht dann „aus dem Deutschen“.
+Unter der Eingabe wählst du die Sprache:
+
+- **Englisch lesen** (Voreinstellung): englischer Text, deutsche Bedeutung beim Antippen.
+- **Deutsch lesen, Englisch beim Antippen:** Der Text bleibt deutsch, das Popup zeigt die englische Bedeutung. Wendungen wie „eine Entscheidung treffen“ oder „stand … auf“ sind als Ganzes markiert, auch wenn ihre Teile auseinanderstehen. In der Bibliothek trägt der Text das Schild **Deutsch**.
+- **Deutsch, ins Englische übertragen:** Niveau von A2 bis C1 wählen (Voreinstellung B2). Der Artikel wird zuerst ins Englische übertragen und dann Wort für Wort verglost. In der Bibliothek steht dann „aus dem Deutschen“.
 
 ### Am Rechner, in Claude Code
 
