@@ -17,7 +17,7 @@ function pruefe(string $name, bool $ok): void
 // Dieselben Fälle wie tests/pruefung-faelle.test.mjs
 $f = json_decode((string) file_get_contents(__DIR__ . '/faelle/pruefung.json'), true);
 foreach ($f['faelle'] as $fall) {
-    $r = pr_pruefen($fall['text'], $f['grundwoerter']);
+    $r = pr_pruefen($fall['text'], ($fall['text']['lang'] ?? '') === 'de' ? $f['grundwoerterDe'] : $f['grundwoerter']);
     $ist = [
         'schemaFehler' => $r['fehler'] !== [],
         'fehlend' => $r['fehlend'],
@@ -25,6 +25,7 @@ foreach ($f['faelle'] as $fall) {
         'ueberzaehlig' => $r['ueberzaehlig'],
         'woerter' => $r['woerter'],
         'schluessel' => pr_schluessel_liste(array_column($fall['text']['paragraphs'], 'text')),
+        'stellenUngueltig' => $r['stellen_ungueltig'],
     ];
     pruefe("Prüffall: {$fall['name']}", $ist === $fall['erwartet']);
     if ($ist !== $fall['erwartet']) {
@@ -54,8 +55,20 @@ pruefe('Steuerzeichen in Titel und Anmerkung gefunden', count(pr_steuerzeichen_f
 $t = $f['faelle'][0]['text'];
 pruefe('Index-Eintrag', pr_index_eintrag($t, 6) === [
     'id' => '2026-12-04-a-toy', 'title' => 'A Toy', 'author' => '', 'source' => '', 'addedAt' => '2026-12-04',
-    'level' => 'A2', 'summary' => 'Ein Spielzeug.', 'wordCount' => 6, 'translatedFrom' => '',
+    'level' => 'A2', 'summary' => 'Ein Spielzeug.', 'wordCount' => 6, 'translatedFrom' => '', 'lang' => 'en',
 ]);
+$de = end($f['faelle'])['text'];
+foreach ($f['faelle'] as $fall) {
+    if (($fall['text']['lang'] ?? '') === 'de') {
+        $de = $fall['text'];
+        break;
+    }
+}
+pruefe('Index-Eintrag deutsch', pr_index_eintrag($de, 5)['lang'] === 'de');
+pruefe('Sprache: fehlt -> en, de -> de', pr_sprache([]) === 'en' && pr_sprache(['lang' => 'de']) === 'de');
+$de['glosses']['treffen']['en'] = "to\x07meet";
+$de['stellen'][0]['stelle'] .= "\t";
+pruefe('Steuerzeichen in en und stelle gefunden', count(pr_steuerzeichen_fehler($de)) === 2);
 
 // Schlüssel normalisieren wie normalizeKey
 pruefe('Schlüssel normalisiert', pr_schluessel('It’S Well‐Known') === "it's well-known");

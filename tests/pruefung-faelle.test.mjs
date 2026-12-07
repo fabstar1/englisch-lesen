@@ -6,11 +6,11 @@ import { readFileSync } from "node:fs";
 import { validateText } from "../tools/lib.mjs";
 import { keysOf } from "../docs/tokenizer.js";
 
-const { grundwoerter, faelle } = JSON.parse(readFileSync(new URL("./faelle/pruefung.json", import.meta.url), "utf8"));
+const { grundwoerter, grundwoerterDe, faelle } = JSON.parse(readFileSync(new URL("./faelle/pruefung.json", import.meta.url), "utf8"));
 
 for (const f of faelle) {
   test(`Prüffall: ${f.name}`, () => {
-    const r = validateText(f.text, grundwoerter);
+    const r = validateText(f.text, f.text.lang === "de" ? grundwoerterDe : grundwoerter);
     assert.deepEqual({
       schemaFehler: r.errors.length > 0,
       fehlend: r.missing,
@@ -18,6 +18,7 @@ for (const f of faelle) {
       ueberzaehlig: r.extra,
       woerter: r.wordCount,
       schluessel: keysOf(f.text.paragraphs),
+      stellenUngueltig: r.badStellen,
     }, f.erwartet);
   });
 }

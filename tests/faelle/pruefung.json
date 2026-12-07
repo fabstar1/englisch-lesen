@@ -1,5 +1,6 @@
 {
   "grundwoerter": { "the": { "de": "der, die, das" }, "and": { "de": "und" }, "he": { "de": "er" } },
+  "grundwoerterDe": { "wir": { "en": "we" }, "morgen": { "en": "tomorrow" } },
   "faelle": [
     {
       "name": "gültig, mit Apostroph und Bindestrich",
@@ -15,7 +16,7 @@
         }
       },
       "erwartet": { "schemaFehler": false, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 6,
-                    "schluessel": ["a", "cat's", "the", "toy", "well-known"] }
+                    "schluessel": ["a", "cat's", "the", "toy", "well-known"], "stellenUngueltig": [] }
     },
     {
       "name": "fehlende Wörter, Zahl ist kein Wort",
@@ -26,7 +27,7 @@
         "glosses": {}
       },
       "erwartet": { "schemaFehler": false, "fehlend": ["dog", "gave", "times", "up"], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 5,
-                    "schluessel": ["dog", "gave", "the", "times", "up"] }
+                    "schluessel": ["dog", "gave", "the", "times", "up"], "stellenUngueltig": [] }
     },
     {
       "name": "Wendungen, eine über eine Zahl hinweg kommt nicht vor",
@@ -45,7 +46,7 @@
         }
       },
       "erwartet": { "schemaFehler": false, "fehlend": [], "wendungenOhne": ["up times"], "ueberzaehlig": [], "woerter": 7,
-                    "schluessel": ["and", "gave", "he", "in", "times", "up"] }
+                    "schluessel": ["and", "gave", "he", "in", "times", "up"], "stellenUngueltig": [] }
     },
     {
       "name": "unbekannte Wortart",
@@ -56,7 +57,7 @@
         "glosses": { "toy": { "de": "das Spielzeug", "base": "", "pos": "Nomen", "note": "" } }
       },
       "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
-                    "schluessel": ["the", "toy"] }
+                    "schluessel": ["the", "toy"], "stellenUngueltig": [] }
     },
     {
       "name": "Zeilenumbruch im Absatz",
@@ -67,7 +68,7 @@
         "glosses": {}
       },
       "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
-                    "schluessel": ["end", "the", "toy"] }
+                    "schluessel": ["end", "the", "toy"], "stellenUngueltig": [] }
     },
     {
       "name": "Eintrag ohne Vorkommen",
@@ -81,7 +82,7 @@
         }
       },
       "erwartet": { "schemaFehler": false, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": ["banana"], "woerter": 2,
-                    "schluessel": ["the", "toy"] }
+                    "schluessel": ["the", "toy"], "stellenUngueltig": [] }
     },
     {
       "name": "Schlüssel nicht klein geschrieben",
@@ -92,7 +93,7 @@
         "glosses": { "Toy": { "de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": "" } }
       },
       "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
-                    "schluessel": ["the", "toy"] }
+                    "schluessel": ["the", "toy"], "stellenUngueltig": [] }
     },
     {
       "name": "fehlende Pflichtfelder",
@@ -103,7 +104,7 @@
         "glosses": {}
       },
       "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
-                    "schluessel": ["the", "toy"] }
+                    "schluessel": ["the", "toy"], "stellenUngueltig": [] }
     },
     {
       "name": "Unicode: Großbuchstaben, typografische Zeichen, Sortierung",
@@ -113,7 +114,7 @@
         "glosses": {}
       },
       "erwartet": { "schemaFehler": false, "fehlend": ["3rd", "bone", "dogs", "don't", "well-known", "zebra", "école", "über"], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 8,
-                    "schluessel": ["3rd", "bone", "dogs", "don't", "well-known", "zebra", "école", "über"] }
+                    "schluessel": ["3rd", "bone", "dogs", "don't", "well-known", "zebra", "école", "über"], "stellenUngueltig": [] }
     },
     {
       "name": "Wendungen: Groß/Klein, 4 Wörter, Komma und Absatzgrenze brechen",
@@ -127,7 +128,7 @@
         }
       },
       "erwartet": { "schemaFehler": false, "fehlend": ["don't", "end", "give", "it", "on", "so", "toy", "up"], "wendungenOhne": ["it so", "toy the"], "ueberzaehlig": [], "woerter": 11,
-                    "schluessel": ["don't", "end", "give", "he", "it", "on", "so", "the", "toy", "up"] }
+                    "schluessel": ["don't", "end", "give", "he", "it", "on", "so", "the", "toy", "up"], "stellenUngueltig": [] }
     },
     {
       "name": "Wendung mit fünf Wörtern",
@@ -137,7 +138,7 @@
         "glosses": { "a b c d e": { "de": "x", "base": "", "pos": "Wendung", "note": "" } }
       },
       "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
-                    "schluessel": ["a", "b", "c", "d", "e"] }
+                    "schluessel": ["a", "b", "c", "d", "e"], "stellenUngueltig": [] }
     },
     {
       "name": "Eintrag mit base null",
@@ -147,7 +148,7 @@
         "glosses": { "toy": { "de": "x", "base": null, "pos": "", "note": "" } }
       },
       "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
-                    "schluessel": ["the", "toy"] }
+                    "schluessel": ["the", "toy"], "stellenUngueltig": [] }
     },
     {
       "name": "Titel nur aus geschütztem Leerzeichen",
@@ -157,7 +158,7 @@
         "glosses": { "toy": { "de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": "" } }
       },
       "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
-                    "schluessel": ["the", "toy"] }
+                    "schluessel": ["the", "toy"], "stellenUngueltig": [] }
     },
     {
       "name": "Wendung über U+FEFF",
@@ -170,7 +171,7 @@
         }
       },
       "erwartet": { "schemaFehler": false, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 4,
-                    "schluessel": ["the", "toy"] }
+                    "schluessel": ["the", "toy"], "stellenUngueltig": [] }
     },
     {
       "name": "Id mit Zeilenumbruch am Ende",
@@ -180,7 +181,17 @@
         "glosses": { "toy": { "de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": "" } }
       },
       "erwartet": { "schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0,
-                    "schluessel": ["the", "toy"] }
-    }
+                    "schluessel": ["the", "toy"], "stellenUngueltig": [] }
+    },
+    {"name": "deutsch: getrennte Wendung, Wort mit eigenem Eintrag ist zugleich Teil der Stelle", "text": {"id": "2026-12-07-de", "lang": "de", "title": "Die Entscheidung", "author": "", "source": "", "addedAt": "2026-12-07", "level": "B1", "summary": "Eine Entscheidung.", "paragraphs": [{"type": "p", "text": "Wir treffen morgen eine Entscheidung."}], "glosses": {"treffen": {"en": "to meet", "base": "", "pos": "Verb", "note": ""}, "eine": {"en": "a", "base": "", "pos": "Artikel", "note": ""}, "entscheidung": {"en": "decision", "base": "", "pos": "Substantiv", "note": ""}, "eine entscheidung treffen": {"en": "to make a decision", "base": "", "pos": "Wendung", "note": ""}}, "stellen": [{"key": "eine entscheidung treffen", "p": 1, "stelle": "Wir [[treffen]] morgen [[eine Entscheidung]]"}]}, "erwartet": {"schemaFehler": false, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 5, "schluessel": ["eine", "entscheidung", "morgen", "treffen", "wir"], "stellenUngueltig": []}},
+    {"name": "deutsch: trennbares Verb, Schlüssel ohne Leerzeichen ist Wendung", "text": {"id": "2026-12-07-de", "lang": "de", "title": "Die Entscheidung", "author": "", "source": "", "addedAt": "2026-12-07", "level": "B1", "summary": "Eine Entscheidung.", "paragraphs": [{"type": "p", "text": "Er stand früh auf."}], "glosses": {"er": {"en": "he", "base": "", "pos": "Pronomen", "note": ""}, "stand": {"en": "stood", "base": "", "pos": "Verb", "note": ""}, "früh": {"en": "early", "base": "", "pos": "Adverb", "note": ""}, "auf": {"en": "up", "base": "", "pos": "Adverb", "note": ""}, "aufstehen": {"en": "to get up", "base": "", "pos": "Verb", "note": ""}}, "stellen": [{"key": "aufstehen", "p": 1, "stelle": "Er [[stand]] früh [[auf]]"}]}, "erwartet": {"schemaFehler": false, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 4, "schluessel": ["auf", "er", "früh", "stand"], "stellenUngueltig": []}},
+    {"name": "deutsch: trennbares Verb ohne Stelle ist überzählig", "text": {"id": "2026-12-07-de", "lang": "de", "title": "Die Entscheidung", "author": "", "source": "", "addedAt": "2026-12-07", "level": "B1", "summary": "Eine Entscheidung.", "paragraphs": [{"type": "p", "text": "Er stand früh auf."}], "glosses": {"er": {"en": "he", "base": "", "pos": "Pronomen", "note": ""}, "stand": {"en": "stood", "base": "", "pos": "Verb", "note": ""}, "früh": {"en": "early", "base": "", "pos": "Adverb", "note": ""}, "auf": {"en": "up", "base": "", "pos": "Adverb", "note": ""}, "aufstehen": {"en": "to get up", "base": "", "pos": "Verb", "note": ""}}, "stellen": []}, "erwartet": {"schemaFehler": false, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": ["aufstehen"], "woerter": 4, "schluessel": ["auf", "er", "früh", "stand"], "stellenUngueltig": []}},
+    {"name": "deutsch: ungültige Stelle ist Warnung, Wendung ohne Stelle", "text": {"id": "2026-12-07-de", "lang": "de", "title": "Die Entscheidung", "author": "", "source": "", "addedAt": "2026-12-07", "level": "B1", "summary": "Eine Entscheidung.", "paragraphs": [{"type": "p", "text": "Wir treffen morgen eine Entscheidung."}], "glosses": {"treffen": {"en": "to meet", "base": "", "pos": "Verb", "note": ""}, "eine": {"en": "a", "base": "", "pos": "Artikel", "note": ""}, "entscheidung": {"en": "decision", "base": "", "pos": "Substantiv", "note": ""}, "eine entscheidung treffen": {"en": "to make a decision", "base": "", "pos": "Wendung", "note": ""}}, "stellen": [{"key": "eine entscheidung treffen", "p": 1, "stelle": "Wir [[treffen]] heute [[eine Entscheidung]]"}]}, "erwartet": {"schemaFehler": false, "fehlend": [], "wendungenOhne": ["eine entscheidung treffen"], "ueberzaehlig": [], "woerter": 5, "schluessel": ["eine", "entscheidung", "morgen", "treffen", "wir"], "stellenUngueltig": [{"index": 0, "key": "eine entscheidung treffen", "grund": "nicht gefunden"}]}},
+    {"name": "deutsch: Eintrag mit de statt en", "text": {"id": "2026-12-07-de", "lang": "de", "title": "Die Entscheidung", "author": "", "source": "", "addedAt": "2026-12-07", "level": "B1", "summary": "Eine Entscheidung.", "paragraphs": [{"type": "p", "text": "Wir treffen morgen eine Entscheidung."}], "glosses": {"treffen": {"de": "treffen"}, "eine": {"en": "a", "base": "", "pos": "Artikel", "note": ""}, "entscheidung": {"en": "decision", "base": "", "pos": "Substantiv", "note": ""}, "eine entscheidung treffen": {"en": "to make a decision", "base": "", "pos": "Wendung", "note": ""}}, "stellen": [{"key": "eine entscheidung treffen", "p": 1, "stelle": "Wir [[treffen]] morgen [[eine Entscheidung]]"}]}, "erwartet": {"schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0, "schluessel": ["eine", "entscheidung", "morgen", "treffen", "wir"], "stellenUngueltig": []}},
+    {"name": "deutsch: ohne stellen", "text": {"id": "2026-12-07-de", "lang": "de", "title": "Die Entscheidung", "author": "", "source": "", "addedAt": "2026-12-07", "level": "B1", "summary": "Eine Entscheidung.", "paragraphs": [{"type": "p", "text": "Wir treffen morgen eine Entscheidung."}], "glosses": {"treffen": {"en": "to meet", "base": "", "pos": "Verb", "note": ""}, "eine": {"en": "a", "base": "", "pos": "Artikel", "note": ""}, "entscheidung": {"en": "decision", "base": "", "pos": "Substantiv", "note": ""}, "eine entscheidung treffen": {"en": "to make a decision", "base": "", "pos": "Wendung", "note": ""}}}, "erwartet": {"schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0, "schluessel": ["eine", "entscheidung", "morgen", "treffen", "wir"], "stellenUngueltig": []}},
+    {"name": "deutsch: Stelle ohne stelle-Text", "text": {"id": "2026-12-07-de", "lang": "de", "title": "Die Entscheidung", "author": "", "source": "", "addedAt": "2026-12-07", "level": "B1", "summary": "Eine Entscheidung.", "paragraphs": [{"type": "p", "text": "Wir treffen morgen eine Entscheidung."}], "glosses": {"treffen": {"en": "to meet", "base": "", "pos": "Verb", "note": ""}, "eine": {"en": "a", "base": "", "pos": "Artikel", "note": ""}, "entscheidung": {"en": "decision", "base": "", "pos": "Substantiv", "note": ""}, "eine entscheidung treffen": {"en": "to make a decision", "base": "", "pos": "Wendung", "note": ""}}, "stellen": [{"key": "eine entscheidung treffen", "p": 1}]}, "erwartet": {"schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0, "schluessel": ["eine", "entscheidung", "morgen", "treffen", "wir"], "stellenUngueltig": []}},
+    {"name": "unbekannte Sprache", "text": {"id": "2026-12-07-de", "lang": "fr", "title": "Die Entscheidung", "author": "", "source": "", "addedAt": "2026-12-07", "level": "B1", "summary": "Eine Entscheidung.", "paragraphs": [{"type": "p", "text": "Wir treffen morgen eine Entscheidung."}], "glosses": {"treffen": {"en": "to meet", "base": "", "pos": "Verb", "note": ""}, "eine": {"en": "a", "base": "", "pos": "Artikel", "note": ""}, "entscheidung": {"en": "decision", "base": "", "pos": "Substantiv", "note": ""}, "eine entscheidung treffen": {"en": "to make a decision", "base": "", "pos": "Wendung", "note": ""}}, "stellen": [{"key": "eine entscheidung treffen", "p": 1, "stelle": "Wir [[treffen]] morgen [[eine Entscheidung]]"}]}, "erwartet": {"schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0, "schluessel": ["eine", "entscheidung", "morgen", "treffen", "wir"], "stellenUngueltig": []}},
+    {"name": "englisch: stellen nur bei deutschen Texten", "text": {"id": "2026-12-04-a-toy", "title": "A Toy", "author": "", "source": "", "addedAt": "2026-12-04", "level": "A2", "summary": "Ein Spielzeug.", "paragraphs": [{"type": "h2", "text": "A Toy"}, {"type": "p", "text": "The cat’s well-known toy."}], "glosses": {"a": {"de": "ein", "base": "", "pos": "Artikel", "note": ""}, "cat's": {"de": "der Katze", "base": "cat", "pos": "Substantiv", "note": ""}, "toy": {"de": "das Spielzeug", "base": "", "pos": "Substantiv", "note": ""}, "well-known": {"de": "bekannt", "base": "", "pos": "Adjektiv", "note": ""}}, "stellen": []}, "erwartet": {"schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0, "schluessel": ["a", "cat's", "the", "toy", "well-known"], "stellenUngueltig": []}},
+    {"name": "englisch: Eintrag mit en", "text": {"id": "2026-12-04-a-toy", "title": "A Toy", "author": "", "source": "", "addedAt": "2026-12-04", "level": "A2", "summary": "Ein Spielzeug.", "paragraphs": [{"type": "h2", "text": "A Toy"}, {"type": "p", "text": "The cat’s well-known toy."}], "glosses": {"a": {"de": "ein", "base": "", "pos": "Artikel", "note": ""}, "cat's": {"de": "der Katze", "base": "cat", "pos": "Substantiv", "note": ""}, "toy": {"en": "toy"}, "well-known": {"de": "bekannt", "base": "", "pos": "Adjektiv", "note": ""}}}, "erwartet": {"schemaFehler": true, "fehlend": [], "wendungenOhne": [], "ueberzaehlig": [], "woerter": 0, "schluessel": ["a", "cat's", "the", "toy", "well-known"], "stellenUngueltig": []}}
   ]
 }

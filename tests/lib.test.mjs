@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  checkGloss, checkSchema, coverage, phraseOccurs, validateText, chunk, indexEintrag, LEVELS, POS,
+  checkGloss, checkSchema, coverage, phraseOccurs, validateText, chunk, indexEintrag, textLang, LEVELS, POS,
 } from "../tools/lib.mjs";
 
 const fixture = () => ({
@@ -63,7 +63,7 @@ test("checkSchema: Fehler nennen das Feld", () => {
 });
 
 test("coverage: vollständig, Grundliste zählt", () => {
-  assert.deepEqual(coverage(fixture(), base), { missing: [], extra: [], badPhrases: [] });
+  assert.deepEqual(coverage(fixture(), base), { missing: [], extra: [], badPhrases: [], badStellen: [] });
 });
 
 test("coverage: fehlende, überzählige und falsche Wendungen", () => {
@@ -72,7 +72,7 @@ test("coverage: fehlende, überzählige und falsche Wendungen", () => {
   t.glosses.cat = { de: "die Katze" };
   t.glosses["quick fox"] = { de: "schneller Fuchs" };
   t.glosses["fox quick"] = { de: "falsch" };
-  assert.deepEqual(coverage(t, base), { missing: ["fox"], extra: ["cat"], badPhrases: ["fox quick"] });
+  assert.deepEqual(coverage(t, base), { missing: ["fox"], extra: ["cat"], badPhrases: ["fox quick"], badStellen: [] });
 });
 
 test("phraseOccurs: nur aufeinander folgende Wörter", () => {
@@ -104,8 +104,25 @@ test("chunk", () => {
 test("indexEintrag: Kurzangaben für die Bibliothek, ohne Absätze und Einträge", () => {
   const t = { ...fixture(), author: "A", source: "https://x.org", summary: "S" };
   const e = indexEintrag(t, 42);
-  assert.deepEqual(Object.keys(e), ["id", "title", "author", "source", "addedAt", "level", "summary", "wordCount", "translatedFrom"]);
+  assert.deepEqual(Object.keys(e), ["id", "title", "author", "source", "addedAt", "level", "summary", "wordCount", "translatedFrom", "lang"]);
+  assert.equal(e.lang, "en");
+  assert.equal(indexEintrag({ ...t, lang: "de" }, 1).lang, "de");
   assert.equal(e.wordCount, 42);
   assert.equal(e.translatedFrom, "");
   assert.equal(indexEintrag({ ...t, translatedFrom: "Deutschen" }, 1).translatedFrom, "Deutschen");
+});
+
+test("checkGloss: deutsche Texte brauchen en statt de", () => {
+  assert.deepEqual(checkGloss("treffen", { en: "to meet", pos: "Verb" }, "de"), []);
+  assert.ok(checkGloss("treffen", { de: "treffen" }, "de").includes("de statt en (deutscher Text)"));
+  assert.ok(checkGloss("treffen", { pos: "Verb" }, "de").includes("en fehlt oder leer"));
+  assert.ok(checkGloss("fox", { de: "Fuchs", en: "fox" }).includes("en in englischem Text"));
+  assert.deepEqual(checkGloss("a b c d e f", { en: "x" }, "de"), []);
+  assert.ok(checkGloss("a b c d e f g", { en: "x" }, "de").includes("Wendung hat mehr als 6 Wörter"));
+});
+
+test("textLang: nur lang de ist deutsch", () => {
+  assert.equal(textLang({}), "en");
+  assert.equal(textLang({ lang: "en" }), "en");
+  assert.equal(textLang({ lang: "de" }), "de");
 });

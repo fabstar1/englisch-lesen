@@ -14,6 +14,7 @@ const PR_DATUM_RE = '/^\d{4}-\d{2}-\d{2}$/D';
 /* Ein Wort: Buchstaben/Ziffern, innen mit Apostroph (' U+2019 U+2018) oder Bindestrich (- U+2010 U+2011) */
 const PR_WORT_RE = '/[\p{L}\p{N}]+(?:[\'\x{2019}\x{2018}\-\x{2010}\x{2011}][\p{L}\p{N}]+)*/u';
 const PR_WENDUNG_MAX = 4;
+const PR_WENDUNG_MAX_SPRACHE = ['en' => 4, 'de' => 6];
 /* Leerraum wie \s und String.prototype.trim in JavaScript (PHP-trim und PCRE-\s weichen ab) */
 const PR_LEER = '\t\n\x0B\f\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}';
 
@@ -110,8 +111,14 @@ function pr_ist_objekt(mixed $x): bool
     return is_array($x) && ($x === [] || !array_is_list($x));
 }
 
+/** Wie textLang: 'de' nur bei lang "de", sonst 'en'. */
+function pr_sprache(array $text): string
+{
+    return ($text['lang'] ?? null) === 'de' ? 'de' : 'en';
+}
+
 /** Wie checkGloss. */
-function pr_eintrag_fehler(string $key, mixed $wert): array
+function pr_eintrag_fehler(string $key, mixed $wert, string $lang = 'en'): array
 {
     if ($key === '') {
         return ['Schlüssel fehlt'];
@@ -123,14 +130,22 @@ function pr_eintrag_fehler(string $key, mixed $wert): array
     if ($key !== pr_trim($key) || preg_match('/[' . PR_LEER . ']{2,}/u', $key)) {
         $f[] = 'Schlüssel mit überflüssigem Leerraum';
     }
-    if (count(explode(' ', $key)) > PR_WENDUNG_MAX) {
-        $f[] = 'Wendung hat mehr als 4 Wörter';
+    $max = PR_WENDUNG_MAX_SPRACHE[$lang];
+    if (count(explode(' ', $key)) > $max) {
+        $f[] = "Wendung hat mehr als $max Wörter";
     }
     if (!pr_ist_objekt($wert) || $wert === []) {
         return [...$f, 'Eintrag ist kein Objekt'];
     }
-    if (!is_string($wert['de'] ?? null) || pr_trim($wert['de']) === '') {
-        $f[] = 'de fehlt oder leer';
+    $feld = $lang === 'de' ? 'en' : 'de';
+    if (!is_string($wert[$feld] ?? null) || pr_trim($wert[$feld]) === '') {
+        $f[] = "$feld fehlt oder leer";
+    }
+    if ($lang === 'de' && array_key_exists('de', $wert)) {
+        $f[] = 'de statt en (deutscher Text)';
+    }
+    if ($lang === 'en' && array_key_exists('en', $wert)) {
+        $f[] = 'en in englischem Text';
     }
     foreach (['base', 'pos', 'note'] as $feld) {
         if (array_key_exists($feld, $wert) && !is_string($wert[$feld])) {
@@ -150,6 +165,10 @@ function pr_schema_fehler(mixed $text): array
         return ['Text ist kein Objekt'];
     }
     $f = [];
+    if (array_key_exists('lang', $text) && !in_array($text['lang'], ['en', 'de'], true)) {
+        $f[] = 'lang muss en oder de sein';
+    }
+    $lang = pr_sprache($text);
     if (!is_string($text['id'] ?? null) || !preg_match(PR_ID_RE, $text['id'])) {
         $f[] = 'id fehlt oder hat nicht die Form JJJJ-MM-TT-slug';
     }
@@ -195,10 +214,26 @@ function pr_schema_fehler(mixed $text): array
         $f[] = 'glosses fehlt oder ist kein Objekt';
     } else {
         foreach ($g as $k => $v) {
-            foreach (pr_eintrag_fehler((string) $k, $v) as $e) {
+            foreach (pr_eintrag_fehler((string) $k, $v, $lang) as $e) {
                 $f[] = "Eintrag \"$k\": $e";
             }
         }
+    }
+    if ($lang === 'de') {
+        $st = $text['stellen'] ?? null;
+        if (!is_array($st) || !array_is_list($st)) {
+            $f[] = 'stellen fehlt oder ist keine Liste';
+        } else {
+            foreach ($st as $i => $s) {
+                $ok = pr_ist_objekt($s) && is_string($s['key'] ?? null) && is_int($s['p'] ?? null) && $s['p'] >= 1
+                    && is_string($s['stelle'] ?? null);
+                if (!$ok) {
+                    $f[] = 'Stelle ' . ($i + 1) . ': key, p oder stelle ungültig';
+                }
+            }
+        }
+    } elseif (array_key_exists('stellen', $text)) {
+        $f[] = 'stellen nur bei deutschen Texten';
     }
     return $f;
 }
@@ -208,7 +243,7 @@ function pr_pruefen(array $text, array $grund): array
 {
     $fehler = pr_schema_fehler($text);
     if ($fehler !== []) {
-        return ['fehler' => $fehler, 'fehlend' => [], 'ueberzaehlig' => [], 'wendungen_ohne' => [], 'woerter' => 0];
+        return ['fehler' => $fehler, 'fehlend' => [], 'ueberzaehlig' => [], 'wendungen_ohne' => [], 'woerter' => 0, 'stellen_ungueltig' => []];
     }
     $absaetze = array_column($text['paragraphs'], 'text');
     $schluessel = pr_schluessel_liste($absaetze);
@@ -218,20 +253,39 @@ function pr_pruefen(array $text, array $grund): array
     $fehlend = array_values(array_filter($schluessel, fn($k) => !array_key_exists($k, $g) && !array_key_exists($k, $grund)));
     $ueberzaehlig = [];
     $ohne = [];
-    foreach (array_keys($g) as $k) {
-        $k = (string) $k;
-        if (str_contains($k, ' ')) {
-            if (!isset($wendungen[$k])) {
-                $ohne[] = $k;
+    $stellen_ungueltig = [];
+    if (pr_sprache($text) === 'de') {
+        // Wendung ist jeder Schlüssel mit gültiger Stelle (auch ohne Leerzeichen, etwa „aufstehen“)
+        $st = pr_stellen_pruefen($absaetze, $text['stellen'], $g);
+        $stellen_ungueltig = $st['ungueltig'];
+        $wendungen = array_fill_keys(array_column($st['gueltig'], 'key'), true);
+        foreach (array_keys($g) as $k) {
+            $k = (string) $k;
+            if (isset($wendungen[$k])) {
+                continue;
             }
-        } elseif (!isset($woerter[$k])) {
-            $ueberzaehlig[] = $k;
+            if (str_contains($k, ' ')) {
+                $ohne[] = $k;
+            } elseif (!isset($woerter[$k])) {
+                $ueberzaehlig[] = $k;
+            }
+        }
+    } else {
+        foreach (array_keys($g) as $k) {
+            $k = (string) $k;
+            if (str_contains($k, ' ')) {
+                if (!isset($wendungen[$k])) {
+                    $ohne[] = $k;
+                }
+            } elseif (!isset($woerter[$k])) {
+                $ueberzaehlig[] = $k;
+            }
         }
     }
     sort($ueberzaehlig, SORT_STRING);
     sort($ohne, SORT_STRING);
     return ['fehler' => [], 'fehlend' => $fehlend, 'ueberzaehlig' => $ueberzaehlig, 'wendungen_ohne' => $ohne,
-        'woerter' => pr_wortzahl($absaetze)];
+        'woerter' => pr_wortzahl($absaetze), 'stellen_ungueltig' => $stellen_ungueltig];
 }
 
 /** Nur in PHP, zusätzlich: keine Steuerzeichen in Titel, Angaben, Absätzen und Übersetzungen. */
@@ -250,9 +304,12 @@ function pr_steuerzeichen_fehler(array $text): array
         $pruefe('Absatz ' . ($i + 1), is_array($a) ? ($a['text'] ?? null) : null);
     }
     foreach ($text['glosses'] ?? [] as $k => $v) {
-        foreach (['de', 'base', 'note'] as $feld) {
+        foreach (['de', 'en', 'base', 'note'] as $feld) {
             $pruefe("Eintrag \"$k\" $feld", is_array($v) ? ($v[$feld] ?? null) : null);
         }
+    }
+    foreach (is_array($text['stellen'] ?? null) ? $text['stellen'] : [] as $i => $s) {
+        $pruefe('Stelle ' . ($i + 1), is_array($s) ? ($s['stelle'] ?? null) : null);
     }
     return $f;
 }
@@ -264,6 +321,7 @@ function pr_index_eintrag(array $text, int $woerter): array
         'id' => $text['id'], 'title' => $text['title'], 'author' => $text['author'], 'source' => $text['source'],
         'addedAt' => $text['addedAt'], 'level' => $text['level'], 'summary' => $text['summary'],
         'wordCount' => $woerter, 'translatedFrom' => is_string($text['translatedFrom'] ?? null) ? $text['translatedFrom'] : '',
+        'lang' => pr_sprache($text),
     ];
 }
 

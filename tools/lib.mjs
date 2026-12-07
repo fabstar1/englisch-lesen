@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { keysOf, countWords, segment, annotate, normalizeKey } from "../docs/tokenizer.js";
+import { keysOf, countWords, segment, annotate, normalizeKey, pruefeStellen } from "../docs/tokenizer.js";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -40,15 +40,27 @@ export function loadBaseWords(root = ROOT) {
 /** Eigene Eigenschaft vorhanden (schützt vor Prototyp-Schlüsseln wie "constructor"). */
 export const has = (obj, key) => obj !== null && typeof obj === "object" && Object.hasOwn(obj, key);
 
-/** Prüft einen Wörterbucheintrag. Liefert eine Liste von Fehlern (leer = in Ordnung). */
-export function checkGloss(key, value) {
+/** Sprache eines Textes: "de" nur bei lang "de", sonst "en" (alle älteren Texte). */
+export const textLang = (text) => (text && text.lang === "de" ? "de" : "en");
+
+/** Höchstzahl Wörter einer Wendung je Sprache. */
+const WENDUNG_MAX = { en: 4, de: 6 };
+
+/**
+ * Prüft einen Wörterbucheintrag. Liefert eine Liste von Fehlern (leer = in Ordnung).
+ * Englische Texte: Bedeutung in de. Deutsche Texte: englische Bedeutung in en.
+ */
+export function checkGloss(key, value, lang = "en") {
   if (typeof key !== "string" || key.length === 0) return ["Schlüssel fehlt"];
   const errors = [];
   if (key !== normalizeKey(key)) errors.push("Schlüssel nicht normalisiert (Kleinschreibung, gerader Apostroph)");
   if (key !== key.trim() || /\s{2,}/.test(key)) errors.push("Schlüssel mit überflüssigem Leerraum");
-  if (key.split(" ").length > 4) errors.push("Wendung hat mehr als 4 Wörter");
+  if (key.split(" ").length > WENDUNG_MAX[lang]) errors.push(`Wendung hat mehr als ${WENDUNG_MAX[lang]} Wörter`);
   if (value === null || typeof value !== "object" || Array.isArray(value)) return [...errors, "Eintrag ist kein Objekt"];
-  if (typeof value.de !== "string" || value.de.trim().length === 0) errors.push("de fehlt oder leer");
+  const feld = lang === "de" ? "en" : "de";
+  if (typeof value[feld] !== "string" || value[feld].trim().length === 0) errors.push(`${feld} fehlt oder leer`);
+  if (lang === "de" && "de" in value) errors.push("de statt en (deutscher Text)");
+  if (lang === "en" && "en" in value) errors.push("en in englischem Text");
   for (const f of ["base", "pos", "note"]) {
     if (f in value && typeof value[f] !== "string") errors.push(`${f} ist kein String`);
   }
@@ -62,6 +74,8 @@ export function checkGloss(key, value) {
 export function checkSchema(text) {
   if (text === null || typeof text !== "object" || Array.isArray(text)) return ["Text ist kein Objekt"];
   const errors = [];
+  if (!(text.lang === undefined || text.lang === "en" || text.lang === "de")) errors.push("lang muss en oder de sein");
+  const lang = textLang(text);
   if (typeof text.id !== "string" || !ID_RE.test(text.id)) errors.push("id fehlt oder hat nicht die Form JJJJ-MM-TT-slug");
   if (typeof text.title !== "string" || text.title.trim() === "") errors.push("title fehlt");
   for (const f of ["author", "source"]) {
@@ -84,8 +98,21 @@ export function checkSchema(text) {
     errors.push("glosses fehlt oder ist kein Objekt");
   } else {
     for (const [k, v] of Object.entries(text.glosses)) {
-      for (const e of checkGloss(k, v)) errors.push(`Eintrag "${k}": ${e}`);
+      for (const e of checkGloss(k, v, lang)) errors.push(`Eintrag "${k}": ${e}`);
     }
+  }
+  if (lang === "de") {
+    if (!Array.isArray(text.stellen)) {
+      errors.push("stellen fehlt oder ist keine Liste");
+    } else {
+      text.stellen.forEach((s, i) => {
+        const ok = s !== null && typeof s === "object" && typeof s.key === "string"
+          && Number.isInteger(s.p) && s.p >= 1 && typeof s.stelle === "string";
+        if (!ok) errors.push(`Stelle ${i + 1}: key, p oder stelle ungültig`);
+      });
+    }
+  } else if ("stellen" in text) {
+    errors.push("stellen nur bei deutschen Texten");
   }
   return errors;
 }
@@ -100,11 +127,26 @@ export function phraseOccurs(paragraphs, phraseKey) {
   return false;
 }
 
-/** Abdeckung: fehlende Wörter, Einträge ohne Vorkommen, Wendungen ohne Vorkommen. */
+/**
+ * Abdeckung: fehlende Wörter, Einträge ohne Vorkommen, Wendungen ohne Vorkommen, ungültige Stellen.
+ * Deutsche Texte: Wendung ist jeder Schlüssel mit gültiger Stelle (auch ohne Leerzeichen, etwa „aufstehen“).
+ */
 export function coverage(text, baseWords) {
   const keys = new Set(keysOf(text.paragraphs));
   const glosses = text.glosses || {};
   const missing = [...keys].filter((k) => !has(glosses, k) && !has(baseWords, k)).sort();
+  if (textLang(text) === "de") {
+    const { gueltig, ungueltig } = pruefeStellen(text.paragraphs, text.stellen || [], (k) => has(glosses, k));
+    const wendungen = new Set(gueltig.map((g) => g.key));
+    const extra = [];
+    const badPhrases = [];
+    for (const k of Object.keys(glosses)) {
+      if (wendungen.has(k)) continue;
+      if (k.includes(" ")) badPhrases.push(k);
+      else if (!keys.has(k)) extra.push(k);
+    }
+    return { missing, extra: extra.sort(), badPhrases: badPhrases.sort(), badStellen: ungueltig };
+  }
   const extra = [];
   const badPhrases = [];
   for (const k of Object.keys(glosses)) {
@@ -114,13 +156,13 @@ export function coverage(text, baseWords) {
       extra.push(k);
     }
   }
-  return { missing, extra: extra.sort(), badPhrases: badPhrases.sort() };
+  return { missing, extra: extra.sort(), badPhrases: badPhrases.sort(), badStellen: [] };
 }
 
 /** Schema plus Abdeckung plus Zähler. Bei Schemafehlern wird die Abdeckung übersprungen. */
 export function validateText(text, baseWords) {
   const errors = checkSchema(text);
-  if (errors.length) return { errors, missing: [], extra: [], badPhrases: [], wordCount: 0, glossCount: 0 };
+  if (errors.length) return { errors, missing: [], extra: [], badPhrases: [], badStellen: [], wordCount: 0, glossCount: 0 };
   return {
     errors,
     ...coverage(text, baseWords),
@@ -141,5 +183,6 @@ export function indexEintrag(text, wordCount) {
     id: text.id, title: text.title, author: text.author, source: text.source, addedAt: text.addedAt,
     level: text.level, summary: text.summary, wordCount,
     translatedFrom: text.translatedFrom || "",
+    lang: textLang(text),
   };
 }
