@@ -1,5 +1,5 @@
 // Lesecode: Darstellung der Absätze und Wort-Popup.
-import { segment, annotate, annotateStellen } from "./tokenizer.js?v=64bb5b56";
+import { segment, annotate, annotateStellen } from "./tokenizer.js?v=5e85d2b0";
 
 export const has = (obj, key) => obj !== null && typeof obj === "object" && Object.hasOwn(obj, key);
 export const isNarrow = () => matchMedia("(max-width: 699px)").matches;

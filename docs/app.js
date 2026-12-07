@@ -1,8 +1,8 @@
 // Reader: Bibliothek, Leseansicht, Popup. Angemeldet wird an der PIN-Tür von stilno.de.
-import { segment, pruefeStellen } from "./tokenizer.js?v=64bb5b56";
-import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=64bb5b56";
-import { openAddSheet } from "./add.js?v=64bb5b56";
-import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=64bb5b56";
+import { segment, pruefeStellen } from "./tokenizer.js?v=5e85d2b0";
+import { ladeIndex, ladeText, ladeWarteschlange, loescheEintrag, loescheText as loescheTextAufServer } from "./server.js?v=5e85d2b0";
+import { openAddSheet } from "./add.js?v=5e85d2b0";
+import { has, el, renderParagraph, popupEinrichten } from "./leser.js?v=5e85d2b0";
 
 const bar = document.getElementById("bar");
 const pfad = document.getElementById("pfad");
