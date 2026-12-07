@@ -1,5 +1,6 @@
 // Entwicklungshilfe: Screenshots der App per Chrome/Edge headless (DevTools-Protokoll).
 // Aufruf: node tools/screenshot.mjs [url] [outDir]
+// SHOT_TEXT=<id> öffnet diesen Text statt des ersten, SHOT_WORT=<Wort> tippt dieses Wort an statt des 26.
 // Meldet sich mit einer Testsitzung der PIN-Tür von stilno.de an (tor.php test-sitzung über SSH).
 // Die PIN des Nutzers wird dabei nie gebraucht oder verändert.
 import { spawn, spawnSync } from "node:child_process";
@@ -23,6 +24,7 @@ const candidates = [
   join(env.LOCALAPPDATA ?? "", "Google/Chrome/Application/chrome.exe"),
   join(env["ProgramFiles(x86)"] ?? "", "Microsoft/Edge/Application/msedge.exe"),
   join(env.ProgramFiles ?? "", "Microsoft/Edge/Application/msedge.exe"),
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ].filter((c) => c && c.length > 0);
 const browser = candidates.find((c) => existsSync(c));
 if (!browser) {
@@ -136,13 +138,15 @@ try {
         throw new Error("Die PIN-Tür lässt die Testsitzung nicht durch.");
       }
       await shot(`${scheme}-${d.name}-2-bibliothek`);
-      const id = await evaluate(`(() => { const c = document.querySelector("a.card[href^='#/t/']"); return c ? c.getAttribute("href").slice(4) : ""; })()`);
+      const id = env.SHOT_TEXT || await evaluate(`(() => { const c = document.querySelector("a.card[href^='#/t/']"); return c ? c.getAttribute("href").slice(4) : ""; })()`);
       if (!id) continue;
       await evaluate(`location.hash = "#/t/" + ${JSON.stringify(id)}`);
       await waitFor(`document.querySelectorAll(".w").length > 0`);
       await sleep(400);
       await shot(`${scheme}-${d.name}-3-text`);
-      await evaluate(`(() => { const w = document.querySelectorAll(".w"); w[Math.min(25, w.length - 1)].click(); })()`);
+      await evaluate(`(() => { const w = [...document.querySelectorAll(".w")];
+        const ziel = w.find((x) => x.textContent === ${JSON.stringify(env.SHOT_WORT || "")}) || w[Math.min(25, w.length - 1)];
+        ziel.scrollIntoView({ block: "center" }); ziel.click(); })()`);
       await sleep(300);
       await shot(`${scheme}-${d.name}-4-popup`);
       await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
