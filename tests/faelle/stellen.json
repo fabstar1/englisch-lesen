@@ -1,0 +1,224 @@
+{
+ "faelle": [
+  {
+   "name": "getrennte Wendung",
+   "text": "Wir treffen morgen eine Entscheidung.",
+   "stelle": "Wir [[treffen]] morgen [[eine Entscheidung]]",
+   "erwartet": {
+    "ok": true,
+    "words": [
+     1,
+     3,
+     4
+    ]
+   }
+  },
+  {
+   "name": "trennbares Verb",
+   "text": "Er stand früh auf.",
+   "stelle": "Er [[stand]] früh [[auf]]",
+   "erwartet": {
+    "ok": true,
+    "words": [
+     1,
+     3
+    ]
+   }
+  },
+  {
+   "name": "typografische Anführungszeichen genau kopiert",
+   "text": "Sie sagte: „Wir geben nicht auf.“",
+   "stelle": "„Wir [[geben]] nicht [[auf]]",
+   "erwartet": {
+    "ok": true,
+    "words": [
+     3,
+     5
+    ]
+   }
+  },
+  {
+   "name": "gerade statt typografische Anführungszeichen",
+   "text": "Sie sagte: „Wir geben nicht auf.“",
+   "stelle": "\"Wir [[geben]] nicht [[auf]]",
+   "erwartet": {
+    "ok": false,
+    "grund": "nicht gefunden"
+   }
+  },
+  {
+   "name": "Auszug zweimal im Absatz",
+   "text": "Er stand auf, sie stand auf.",
+   "stelle": "[[stand]] [[auf]]",
+   "erwartet": {
+    "ok": false,
+    "grund": "mehrfach im Absatz"
+   }
+  },
+  {
+   "name": "Markierung mitten im Wort",
+   "text": "Er stand früh auf.",
+   "stelle": "Er [[sta]]nd früh [[auf]]",
+   "erwartet": {
+    "ok": false,
+    "grund": "nicht an Wortgrenze"
+   }
+  },
+  {
+   "name": "nur ein Wort markiert",
+   "text": "Er stand früh auf.",
+   "stelle": "[[stand]] früh auf",
+   "erwartet": {
+    "ok": false,
+    "grund": "weniger als 2 Wörter"
+   }
+  },
+  {
+   "name": "Klammer nicht geschlossen",
+   "text": "Er stand früh auf.",
+   "stelle": "Er [[stand]] früh [[auf",
+   "erwartet": {
+    "ok": false,
+    "grund": "Klammern ungültig"
+   }
+  },
+  {
+   "name": "leere Markierung",
+   "text": "Er stand früh auf.",
+   "stelle": "Er [[ ]] stand",
+   "erwartet": {
+    "ok": false,
+    "grund": "Klammern ungültig"
+   }
+  },
+  {
+   "name": "Markierung nur über Satzzeichen",
+   "text": "Er stand früh auf.",
+   "stelle": "Er [[stand]] früh [[auf]][[.]]",
+   "erwartet": {
+    "ok": false,
+    "grund": "Klammern ungültig"
+   }
+  },
+  {
+   "name": "ohne Markierung",
+   "text": "Er stand früh auf.",
+   "stelle": "Er stand früh",
+   "erwartet": {
+    "ok": false,
+    "grund": "Klammern ungültig"
+   }
+  },
+  {
+   "name": "Zahl zählt nicht als Wort",
+   "text": "Er gab 3 Mal auf.",
+   "stelle": "Er [[gab]] 3 Mal [[auf]]",
+   "erwartet": {
+    "ok": true,
+    "words": [
+     1,
+     3
+    ]
+   }
+  },
+  {
+   "name": "13 Wörter Abstand geht noch",
+   "text": "Er stand eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf auf.",
+   "stelle": "Er [[stand]] eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf [[auf]]",
+   "erwartet": {
+    "ok": true,
+    "words": [
+     1,
+     14
+    ]
+   }
+  },
+  {
+   "name": "14 Wörter Abstand ist zu weit",
+   "text": "Er stand eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn auf.",
+   "stelle": "Er [[stand]] eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn [[auf]]",
+   "erwartet": {
+    "ok": false,
+    "grund": "zu weit auseinander"
+   }
+  }
+ ],
+ "pruefen": {
+  "absaetze": [
+   "Wir treffen morgen eine Entscheidung.",
+   "Er stand früh auf."
+  ],
+  "eintraege": [
+   "eine entscheidung treffen",
+   "aufstehen",
+   "treffen morgen"
+  ],
+  "stellen": [
+   {
+    "key": "eine entscheidung treffen",
+    "p": 1,
+    "stelle": "Wir [[treffen]] morgen [[eine Entscheidung]]"
+   },
+   {
+    "key": "unbekannt",
+    "p": 2,
+    "stelle": "Er [[stand]] früh [[auf]]"
+   },
+   {
+    "key": "aufstehen",
+    "p": 3,
+    "stelle": "Er [[stand]] früh [[auf]]"
+   },
+   {
+    "key": "aufstehen",
+    "p": 2,
+    "stelle": "Er [[stand]] früh [[auf]]"
+   },
+   {
+    "key": "treffen morgen",
+    "p": 1,
+    "stelle": "Wir [[treffen morgen]]"
+   }
+  ],
+  "erwartet": {
+   "gueltig": [
+    {
+     "index": 0,
+     "key": "eine entscheidung treffen",
+     "p": 1,
+     "words": [
+      1,
+      3,
+      4
+     ]
+    },
+    {
+     "index": 3,
+     "key": "aufstehen",
+     "p": 2,
+     "words": [
+      1,
+      3
+     ]
+    }
+   ],
+   "ungueltig": [
+    {
+     "index": 1,
+     "key": "unbekannt",
+     "grund": "kein Eintrag"
+    },
+    {
+     "index": 2,
+     "key": "aufstehen",
+     "grund": "Absatz fehlt"
+    },
+    {
+     "index": 4,
+     "key": "treffen morgen",
+     "grund": "überschneidet sich"
+    }
+   ]
+  }
+ }
+}

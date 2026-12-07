@@ -29,7 +29,7 @@ function pr_schluessel(string $s): string
     return str_replace(["\u{2019}", "\u{2018}", "\u{2010}", "\u{2011}"], ["'", "'", '-', '-'], mb_strtolower($s, 'UTF-8'));
 }
 
-/** Tokens eines Absatzes: ['wort' => bool, 'key' => string, 'leer_davor' => bool].
+/** Tokens eines Absatzes: ['wort' => bool, 'key' => string, 'leer_davor' => bool, 'start' => int, 'ende' => int] (Byte-Offsets).
     Ein Token ohne Buchstaben (Zahl) ist kein Wort und trennt Wendungen. */
 function pr_tokens(string $text): array
 {
@@ -44,6 +44,8 @@ function pr_tokens(string $text): array
             'wort' => (bool) preg_match('/\p{L}/u', $token),
             'key' => pr_schluessel($token),
             'leer_davor' => $dazwischen !== '' && (bool) preg_match('/^[' . PR_LEER . ']+$/Du', $dazwischen),
+            'start' => $anfang,
+            'ende' => $anfang + strlen($token),
         ];
         $ende = $anfang + strlen($token);
     }
@@ -263,4 +265,115 @@ function pr_index_eintrag(array $text, int $woerter): array
         'addedAt' => $text['addedAt'], 'level' => $text['level'], 'summary' => $text['summary'],
         'wordCount' => $woerter, 'translatedFrom' => is_string($text['translatedFrom'] ?? null) ? $text['translatedFrom'] : '',
     ];
+}
+
+// ---------------------------------------------------------------- Stellen (deutsche Texte)
+/* Wie resolveStelle und pruefeStellen in docs/tokenizer.js. Fälle in tests/faelle/stellen.json. */
+
+const PR_STELLE_MAX_ABSTAND = 13;
+
+/** Auszug zerlegen: ['plain' => string, 'bereiche' => [[von, bis], …]] (Byte-Offsets) oder null bei ungültigen Klammern. */
+function pr_stelle_zerlegen(string $stelle): ?array
+{
+    $plain = '';
+    $offen = -1;
+    $bereiche = [];
+    foreach (preg_split('/(\[\[|\]\])/', $stelle, -1, PREG_SPLIT_DELIM_CAPTURE) as $i => $teil) {
+        if ($i % 2 === 0) {
+            $plain .= $teil;
+        } elseif ($teil === '[[') {
+            if ($offen >= 0) {
+                return null;
+            }
+            $offen = strlen($plain);
+        } else {
+            if ($offen < 0 || pr_trim(substr($plain, $offen)) === '') {
+                return null;
+            }
+            $bereiche[] = [$offen, strlen($plain)];
+            $offen = -1;
+        }
+    }
+    if ($offen >= 0 || $bereiche === []) {
+        return null;
+    }
+    return ['plain' => $plain, 'bereiche' => $bereiche];
+}
+
+/** Wie resolveStelle: ['ok' => true, 'words' => [...]] oder ['ok' => false, 'grund' => '...']. */
+function pr_stelle_aufloesen(string $text, mixed $stelle): array
+{
+    $z = is_string($stelle) ? pr_stelle_zerlegen($stelle) : null;
+    if ($z === null) {
+        return ['ok' => false, 'grund' => 'Klammern ungültig'];
+    }
+    $pos = strpos($text, $z['plain']);
+    if ($pos === false) {
+        return ['ok' => false, 'grund' => 'nicht gefunden'];
+    }
+    if (strpos($text, $z['plain'], $pos + 1) !== false) {
+        return ['ok' => false, 'grund' => 'mehrfach im Absatz'];
+    }
+    $woerter = array_values(array_filter(pr_tokens($text), fn($t) => $t['wort']));
+    $words = [];
+    foreach ($z['bereiche'] as [$a, $b]) {
+        $von = $pos + $a;
+        $bis = $pos + $b;
+        $drin = 0;
+        foreach ($woerter as $i => $w) {
+            if ($w['start'] >= $bis || $w['ende'] <= $von) {
+                continue;
+            }
+            if ($w['start'] < $von || $w['ende'] > $bis) {
+                return ['ok' => false, 'grund' => 'nicht an Wortgrenze'];
+            }
+            $words[] = $i;
+            $drin++;
+        }
+        if ($drin === 0) {
+            return ['ok' => false, 'grund' => 'Klammern ungültig'];
+        }
+    }
+    if (count($words) < 2) {
+        return ['ok' => false, 'grund' => 'weniger als 2 Wörter'];
+    }
+    if ($words[count($words) - 1] - $words[0] > PR_STELLE_MAX_ABSTAND) {
+        return ['ok' => false, 'grund' => 'zu weit auseinander'];
+    }
+    return ['ok' => true, 'words' => $words];
+}
+
+/** Wie pruefeStellen: $absaetze sind die Texte der Absätze, p zählt ab 1. */
+function pr_stellen_pruefen(array $absaetze, array $stellen, array $glosses): array
+{
+    $gueltig = [];
+    $ungueltig = [];
+    $belegt = [];
+    foreach (array_values($stellen) as $index => $s) {
+        $key = is_array($s) && is_string($s['key'] ?? null) ? $s['key'] : '';
+        $p = is_array($s) ? ($s['p'] ?? null) : null;
+        if (!array_key_exists($key, $glosses)) {
+            $ungueltig[] = ['index' => $index, 'key' => $key, 'grund' => 'kein Eintrag'];
+            continue;
+        }
+        if (!is_int($p) || $p < 1 || $p > count($absaetze)) {
+            $ungueltig[] = ['index' => $index, 'key' => $key, 'grund' => 'Absatz fehlt'];
+            continue;
+        }
+        $r = pr_stelle_aufloesen((string) $absaetze[$p - 1], $s['stelle'] ?? null);
+        if (!$r['ok']) {
+            $ungueltig[] = ['index' => $index, 'key' => $key, 'grund' => $r['grund']];
+            continue;
+        }
+        $belegt[$p] ??= [];
+        if (array_intersect($r['words'], array_keys($belegt[$p])) !== []) {
+            $ungueltig[] = ['index' => $index, 'key' => $key, 'grund' => 'überschneidet sich'];
+            continue;
+        }
+        foreach ($r['words'] as $w) {
+            $belegt[$p][$w] = true;
+        }
+        $gueltig[] = ['index' => $index, 'key' => $key, 'p' => $p, 'words' => $r['words']];
+    }
+    return ['gueltig' => $gueltig, 'ungueltig' => $ungueltig];
 }

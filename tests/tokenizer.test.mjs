@@ -87,3 +87,22 @@ test("keysOf: sortiert und eindeutig, Strings oder Absatzobjekte", () => {
 test("countWords: zählt nur Wortsegmente", () => {
   assert.equal(countWords(["One two 3", { text: "four" }]), 3);
 });
+
+// ---------- Stellen (getrennte Wendungen in deutschen Texten) ----------
+// Dieselben Fälle prüft tests/pruefung.test.php gegen arbeiter/pruefung.php.
+import { readFileSync } from "node:fs";
+import { resolveStelle, pruefeStellen } from "../docs/tokenizer.js";
+
+const STELLEN = JSON.parse(readFileSync(new URL("./faelle/stellen.json", import.meta.url), "utf8"));
+
+for (const f of STELLEN.faelle) {
+  test(`resolveStelle: ${f.name}`, () => {
+    assert.deepEqual(resolveStelle(f.text, f.stelle), f.erwartet);
+  });
+}
+
+test("pruefeStellen: gültige, unbekannte, falscher Absatz, überschneidende", () => {
+  const { absaetze, eintraege, stellen, erwartet } = STELLEN.pruefen;
+  const paragraphs = absaetze.map((text) => ({ type: "p", text }));
+  assert.deepEqual(pruefeStellen(paragraphs, stellen, (k) => eintraege.includes(k)), erwartet);
+});

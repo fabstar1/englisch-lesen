@@ -60,5 +60,21 @@ pruefe('Index-Eintrag', pr_index_eintrag($t, 6) === [
 // Schlüssel normalisieren wie normalizeKey
 pruefe('Schlüssel normalisiert', pr_schluessel('It’S Well‐Known') === "it's well-known");
 
+// Stellen: dieselben Fälle wie tests/tokenizer.test.mjs
+$st = json_decode((string) file_get_contents(__DIR__ . '/faelle/stellen.json'), true);
+foreach ($st['faelle'] as $fall) {
+    $ist = pr_stelle_aufloesen($fall['text'], $fall['stelle']);
+    pruefe("Stelle: {$fall['name']}", $ist === $fall['erwartet']);
+    if ($ist !== $fall['erwartet']) {
+        echo '     ist: ' . json_encode($ist, JSON_UNESCAPED_UNICODE) . "\n";
+    }
+}
+$pf = $st['pruefen'];
+$ist = pr_stellen_pruefen($pf['absaetze'], $pf['stellen'], array_fill_keys($pf['eintraege'], ['en' => 'x']));
+pruefe('Stellen prüfen: gültige, unbekannte, falscher Absatz, überschneidende', $ist === $pf['erwartet']);
+if ($ist !== $pf['erwartet']) {
+    echo '     ist: ' . json_encode($ist, JSON_UNESCAPED_UNICODE) . "\n";
+}
+
 echo $fehler ? "$fehler Fehler\n" : "Alle Tests bestanden\n";
 exit($fehler ? 1 : 0);
