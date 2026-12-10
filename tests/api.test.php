@@ -108,7 +108,7 @@ pruefe('Ungültiger Dateiname beim Löschen abgelehnt', wirft(fn() => queue_loes
 queue_loeschen($url);
 pruefe('Eintrag gelöscht', array_column(queue_liste(), 'file') === [$txt]);
 
-// Lesetexte der Lernspiele
+// Lesetexte der Lernplattform Schule
 pruefe('Ohne Schlüssel ist der Import zu', !import_erlaubt('') && !import_erlaubt(str_repeat('a', 64)));
 $token = import_token();
 pruefe('Schlüssel angelegt und stabil', strlen($token) === 64 && import_token() === $token
@@ -131,10 +131,10 @@ pruefe('Text: Id der Bibliothek, Kind, nur bekannte Felder', $gespeichert['id'] 
 pruefe('hervorheben nur mit Übersetzung', $gespeichert['hervorheben'] === ['school bag']);
 $e = index_eintrag($kid);
 pruefe('Index-Eintrag mit Kind und Wortzahl', $e['child'] === 'Lena' && $e['wordCount'] === 42 && $e['level'] === 'A1');
-pruefe('import_liste nennt nur Texte der Lernspiele', import_liste() === [$kid]);
+pruefe('import_liste nennt nur Texte der Lernplattform Schule', import_liste() === [$kid]);
 pruefe('Import ersetzt keinen Text der Bibliothek', wirft(fn() => import_speichern(kinderText('2026-12-01-alpha'))));
 pruefe('import_loeschen löscht keinen Text der Bibliothek', wirft(fn() => import_loeschen('2026-12-01-alpha')) && index_eintrag('2026-12-01-alpha') !== null);
-pruefe('Bibliothek löscht keinen Text der Lernspiele', wirft(fn() => text_loeschen_web($kid)) && index_eintrag($kid) !== null);
+pruefe('Bibliothek löscht keinen Text der Lernplattform Schule', wirft(fn() => text_loeschen_web($kid)) && index_eintrag($kid) !== null);
 $schlecht = [
     'spitze Klammern' => ['text', 'paragraphs', 0, 'text', '<b>x</b>'],
     'Zeilenumbruch' => ['text', 'title', "a\nb"],
@@ -160,7 +160,7 @@ foreach ($schlecht as $was => $pfad) {
 }
 pruefe('Abgelehnte Importe hinterlassen nichts', import_liste() === [$kid]);
 import_loeschen($kid);
-pruefe('import_loeschen entfernt Text der Lernspiele', index_eintrag($kid) === null && !is_file("$tmp/texts/$kid.json"));
+pruefe('import_loeschen entfernt Text der Lernplattform Schule', index_eintrag($kid) === null && !is_file("$tmp/texts/$kid.json"));
 pruefe('import_loeschen eines fehlenden Textes ist kein Fehler', !wirft(fn() => import_loeschen($kid)));
 
 // Warteschlange mit Status (Arbeiter)

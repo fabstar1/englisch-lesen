@@ -13,13 +13,13 @@
 //
 // Von Claude Code über SSH (tools/server.mjs), als Site-User stilno:
 //   php8.5 api.php queue-list | queue-clear <datei>… | text-put < {text, entry} | text-list | text-get <id> | text-delete <id>
-//   php8.5 api.php import-token    gibt den Schlüssel für die Lernspiele aus (legt ihn beim ersten Mal an)
+//   php8.5 api.php import-token    gibt den Schlüssel für die Lernplattform Schule aus (legt ihn beim ersten Mal an)
 //
-// Lesetexte der Lernspiele (spiele.stilno.de) kommen über den internen Port 8080 des Servers, also ohne
+// Lesetexte der Lernplattform Schule (Projekt Schule) kommen über den internen Port 8080 des Servers, also ohne
 // PIN-Tür; dafür braucht jede Anfrage den Kopf X-Import-Token (Datei import-token im Datenordner):
 //   GET ?a=import-list | POST ?a=import {id, child, wordCount, addedAt (JJJJ-MM-TT), text} | POST ?a=import-delete {id}
 // Solche Texte tragen "child" (Name des Kindes). Nur sie lassen sich so ändern oder löschen, und nur so:
-// In der Bibliothek gibt es für sie kein Löschen, ausgeblendet werden sie im Elternbereich der Lernspiele.
+// In der Bibliothek gibt es für sie kein Löschen, ausgeblendet werden sie im Elternbereich von Schule.
 //
 // EL_DATEN überschreibt den Datenordner (für Tests).
 
@@ -126,12 +126,12 @@ function index_eintrag(string $id): ?array
     return null;
 }
 
-/** Löschen aus der Bibliothek: Texte der Lernspiele nicht, die verwaltet der Elternbereich dort. */
+/** Löschen aus der Bibliothek: Texte der Lernplattform Schule nicht, die verwaltet ihr Elternbereich. */
 function text_loeschen_web(mixed $id): void
 {
     $eintrag = index_eintrag(id_pruefen($id));
     if ($eintrag !== null && ($eintrag['child'] ?? '') !== '') {
-        throw new ApiFehler('Diesen Text verwalten die Lernspiele: dort im Elternbereich ausblenden.');
+        throw new ApiFehler('Diesen Text verwaltet die Lernplattform Schule: dort im Elternbereich ausblenden.');
     }
     text_loeschen($id);
 }
@@ -278,7 +278,7 @@ function queue_naechster(int $jetzt): ?array
     return null;
 }
 
-// ---------------------------------------------------------------- Lesetexte der Lernspiele
+// ---------------------------------------------------------------- Lesetexte der Lernplattform Schule
 
 function import_token_datei(): string
 {
@@ -317,7 +317,7 @@ function import_zeile(mixed $s, int $max, string $feld, bool $leerErlaubt = fals
     return $s;
 }
 
-/** Baut aus einer Anfrage der Lernspiele Text und Index-Eintrag; prüft dabei jedes Feld. */
+/** Baut aus einer Anfrage der Lernplattform Schule Text und Index-Eintrag; prüft dabei jedes Feld. */
 function import_bauen(mixed $roh): array
 {
     if (!is_array($roh) || !is_array($roh['text'] ?? null)) {
@@ -382,7 +382,7 @@ function import_bauen(mixed $roh): array
     return [$text, $eintrag];
 }
 
-/** Legt einen Text der Lernspiele an oder ersetzt ihn. Einen eigenen Text der Bibliothek ersetzt er nie. */
+/** Legt einen Text der Lernplattform Schule an oder ersetzt ihn. Einen eigenen Text der Bibliothek ersetzt er nie. */
 function import_speichern(mixed $roh): string
 {
     [$text, $eintrag] = import_bauen($roh);
@@ -394,7 +394,7 @@ function import_speichern(mixed $roh): string
     return $text['id'];
 }
 
-/** Löscht einen Text der Lernspiele; einen fehlenden still, einen eigenen Text der Bibliothek nie. */
+/** Löscht einen Text der Lernplattform Schule; einen fehlenden still, einen eigenen Text der Bibliothek nie. */
 function import_loeschen(mixed $id): void
 {
     $eintrag = index_eintrag(id_pruefen($id));
@@ -408,7 +408,7 @@ function import_loeschen(mixed $id): void
     text_loeschen($id);
 }
 
-/** Ids aller Texte der Lernspiele. */
+/** Ids aller Texte der Lernplattform Schule. */
 function import_liste(): array
 {
     $ids = [];

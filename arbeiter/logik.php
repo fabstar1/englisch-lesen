@@ -89,7 +89,7 @@ function claude_befehl(string $prompt, ?string $sitzung, array $eintrag): array
     return $befehl;
 }
 
-/** Startet den Befehl im Arbeitsordner und beendet ihn nach der Zeitgrenze (wie Spiele/ki/arbeiter-logik.php). */
+/** Startet den Befehl im Arbeitsordner und beendet ihn nach der Zeitgrenze (wie Schule/ki/arbeiter-logik.php). */
 function claude_ausfuehren(array $befehl, string $ordner, int $zeitgrenze = CLAUDE_ZEITGRENZE): array
 {
     $proz = proc_open($befehl, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $ordner);

@@ -408,7 +408,7 @@ function renderLibrary() {
       el("span", { text: formatDate(t.addedAt) }),
     ]),
     t.summary ? el("p", { text: t.summary }) : null,
-    // Texte der Lernspiele blendet der Elternbereich dort aus; hier gibt es für sie kein Löschen.
+    // Texte der Lernplattform Schule blendet ihr Elternbereich aus; hier gibt es für sie kein Löschen.
     t.child ? null : loeschKnopf("Text", () => loescheText(t.id)),
   ]));
   const leer = cards.length === 0 && queueCards().length === 0;

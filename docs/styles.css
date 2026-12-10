@@ -239,7 +239,7 @@ body {
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
-/* Vokabeln des Themas in Lesetexten der Lernspiele (Feld hervorheben) */
+/* Vokabeln des Themas in Lesetexten der Lernplattform Schule (Feld hervorheben) */
 .w.v { background: var(--mark); }
 .w.active { background: var(--accent-strong); }
 @media (hover: hover) and (pointer: fine) {
@@ -433,7 +433,7 @@ body {
 .badge.sprache,
 .badge.uebersetzt { background: transparent; border: 1px solid var(--border); color: var(--muted); }
 
-/* Lesetext aus den Lernspielen: für welches Kind */
+/* Lesetext aus der Lernplattform Schule: für welches Kind */
 .badge.kind { background: var(--mark); color: var(--text); }
 
 /* Schalter für deutsche Quellen */

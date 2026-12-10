@@ -71,9 +71,9 @@ Auf dem Server (als `fab`):
 
 Eingerichtet wird der Dienst einmal mit `npm run einrichten` (nach dem ersten `npm run deploy`). Das Skript `arbeiter/einrichten.sh` geht dabei von hier per SSH zum Server und liegt dort nicht, denn was root ausführt, darf nicht dem Benutzer `stilno` gehören; `npm run deploy` lässt es aus. Beschreibung und Token: `GEX44-Server/services/englisch-lesen-arbeiter.md`.
 
-### Lesetexte aus den Lernspielen
+### Lesetexte aus der Lernplattform Schule
 
-Bestellen Eltern in den Lernspielen (spiele.stilno.de) einen englischen Lesetext, stellt das Projekt `Spiele` ihn nach der Prüfung selbst in die Bibliothek: gemischt mit den anderen Texten, mit dem Schild **für <Name des Kindes>** und mit den Vokabeln des Themas gelb hinterlegt. Ausgeblendet oder gelöscht wird so ein Text im Elternbereich der Lernspiele, dann verschwindet er auch hier; in der Bibliothek hat er kein **Löschen**.
+Bestellen Eltern in der Lernplattform Schule (`www.stilno.de/schule/`, Projekt `Schule`, bis 2026-12-10 `Spiele`) einen englischen Lesetext, stellt das Projekt `Schule` ihn nach der Prüfung selbst in die Bibliothek: gemischt mit den anderen Texten, mit dem Schild **für <Name des Kindes>** und mit den Vokabeln des Themas gelb hinterlegt. Ausgeblendet oder gelöscht wird so ein Text im Elternbereich von Schule, dann verschwindet er auch hier; in der Bibliothek hat er kein **Löschen**.
 
 Technisch: `api.php?a=import…` über den internen Port 8080 des Servers (ohne PIN-Tür), nur mit dem Schlüssel aus `import-token` im Datenordner. Der Import ändert und löscht nur Texte mit `child`, nie die eigenen der Bibliothek. Eingerichtet wird der Schlüssel einmal auf dem Server, ohne dass er irgendwo erscheint:
 
